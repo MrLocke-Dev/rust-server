@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.3")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.4")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -220,15 +220,21 @@ namespace Oxide.Plugins
         }
         private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
         // lanterns, tuna can lamps, ceiling lights, jack-o-lanterns...: a fire with just a fuel slot (Rust shows them as a plain one-slot "Loot" screen)
-        private static readonly string[] LightWords = { "lantern", "tunalight", "tuna", "light", "candle", "lamp", "torchholder", "skull_fire", "chineselantern", "jackolantern" };
+        private static readonly string[] LightWords = { "lantern", "tunalight", "tuna", "light", "candle", "lamp", "torchholder", "chineselantern", "jackolantern" };
         private static bool IsLight(BaseEntity e)
-        {
-            var inv = Inv(e); if (inv == null || inv.capacity > 2) return false;
-            if (IsA(e, OvenType) && (inv.capacity <= 1 || OvenSlots(e, "inputSlots") < 1)) return true;
-            var pf = (e.ShortPrefabName ?? "").ToLower();   // in case Rust gives lights their own class one day
+        {   // Rust shows these with its plain "Loot" screen, not the oven one, even though they're ovens inside
+            var inv = Inv(e); if (inv == null || inv.capacity > 6) return false;
+            var pf = (e.ShortPrefabName ?? "").ToLower();
             if (LightWords.Any(w => pf.Contains(w))) return true;
-            for (var t = e.GetType(); t != null; t = t.BaseType) if (t.Name.Contains("Lantern") || t.Name.Contains("Light") || t.Name.Contains("Oven")) return true;
-            return false;
+            var panel = (Field(e, "panelName") as string ?? "").ToLower();
+            if (IsA(e, OvenType) && panel != "" && !panel.Contains("furnace") && !panel.Contains("oven") && !panel.Contains("campfire") && !panel.Contains("bbq") && !panel.Contains("refinery") && !panel.Contains("fire")) return true;
+            for (var t = e.GetType(); t != null; t = t.BaseType) if (t.Name.Contains("Lantern") || t.Name.Contains("Light")) return true;
+            return IsA(e, OvenType) && inv.capacity <= 1;
+        }
+        private static object Field(object o, string name)
+        {
+            try { for (var t = o?.GetType(); t != null; t = t.BaseType) { var f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly); if (f != null) return f.GetValue(o); } } catch { }
+            return null;
         }
         private static string WhyNot(BaseEntity e)
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
@@ -345,7 +351,7 @@ namespace Oxide.Plugins
             if (IsLight(e))
             {   // Rust's screen: LOOT title, a "Loot" bar 1249-1819 x 788-820, then the fuel slot(s) centred below at 830-914 (84 wide)
                 s.Top = 820 - BARH; s.Bottom = 925;   // our top bar sits over Rust's LOOT title and "Loot" bar
-                int n = Math.Max(1, Inv(e).capacity); float w = 84 * n + 6 * (n - 1), x0 = 1534 - w / 2;
+                int n = Math.Max(1, Math.Min(Inv(e).capacity, OvenSlots(e, "fuelSlots") > 0 ? OvenSlots(e, "fuelSlots") : 1)); float w = 84 * n + 6 * (n - 1), x0 = 1534 - w / 2;
                 for (var i = 0; i < n; i++) s.Holes.Add(new[] { x0 + 90 * i, 830, x0 + 90 * i + 84, 914 });
                 return s;
             }
