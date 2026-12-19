@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.5")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.6")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -61,6 +61,7 @@ namespace Oxide.Plugins
             "This box is empty.",
             "Only admins can use this.",
             "It needs fuel to turn on.",
+            "Put something in the input to recycle.",
         };
         // each chat message has an ON / OFF button in the settings pop-up: turned off, it isn't sent
         private bool MsgOff(string def) => config.MessagesOff != null && config.MessagesOff.Contains(def);
@@ -93,6 +94,16 @@ namespace Oxide.Plugins
             ["Submit"] = new[] { "Absenden", "Envoyer", "Enviar", "Отправить" },
             ["Swap"] = new[] { "Tauschen", "Échanger", "Cambiar", "Сменить" },
             ["Controls"] = new[] { "Steuerung", "Commandes", "Controles", "Управление" },
+            ["Input"] = new[] { "Eingabe", "Entrée", "Entrada", "Вход" },
+            ["Output"] = new[] { "Ausgabe", "Sortie", "Salida", "Выход" },
+            ["EFFICIENCY"] = new[] { "EFFIZIENZ", "EFFICACITÉ", "EFICIENCIA", "ЭФФЕКТИВНОСТЬ" },
+            ["SEC"] = new[] { "SEK", "S", "S", "СЕК" },
+            ["Turn On"] = new[] { "Einschalten", "Allumer", "Encender", "Включить" },
+            ["Turn Off"] = new[] { "Ausschalten", "Éteindre", "Apagar", "Выключить" },
+            ["RECYCLER"] = new[] { "RECYCLER", "RECYCLEUR", "RECICLADOR", "ПЕРЕРАБОТЧИК" },
+            ["The Recycler is off. Input items to recycle and switch it on."] = new[] { "Der Recycler ist aus. Lege Gegenstände ein und schalte ihn ein.", "Le recycleur est éteint. Ajoutez des objets à recycler et allumez-le.", "El reciclador está apagado. Añade objetos para reciclar y enciéndelo.", "Переработчик выключен. Положите предметы и включите его." },
+            ["The Recycler is on. It stops by itself when there is nothing left to recycle."] = new[] { "Der Recycler läuft. Er stoppt von selbst, wenn nichts mehr zu recyceln ist.", "Le recycleur est allumé. Il s'arrête tout seul quand il n'y a plus rien à recycler.", "El reciclador está encendido. Se detiene solo cuando no queda nada que reciclar.", "Переработчик включён. Он остановится сам, когда перерабатывать будет нечего." },
+            ["Put something in the input to recycle."] = new[] { "Lege zuerst etwas zum Recyceln ein.", "Mettez d'abord quelque chose à recycler.", "Pon primero algo para reciclar.", "Сначала положите что-нибудь для переработки." },
             ["Loot"] = new[] { "Beute", "Butin", "Botín", "Добыча" },
             ["LIGHTS"] = new[] { "LICHTER", "LUMIÈRES", "LUCES", "СВЕТИЛЬНИКИ" },
             ["Press this button to submit the contents. You cannot undo this."] = new[] { "Mit diesem Knopf wird der Inhalt abgeschickt. Das lässt sich nicht rückgängig machen.", "Ce bouton envoie le contenu. Impossible d'annuler.", "Este botón envía el contenido. No se puede deshacer.", "Эта кнопка отправит содержимое. Отменить нельзя." },
@@ -160,7 +171,7 @@ namespace Oxide.Plugins
         // the composter, small refinery and locker have their own screens, so they get the bar on top of their screen instead.
         // Not: furnaces / ovens / campfires, the tool cupboard (Auto Upgrade's panel), shops, recyclers, benches, loot crates, turrets and fuel tanks.
         private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX",
-            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
+            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "RECYCLER", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
         private static readonly Dictionary<string, string> BoxOf = new Dictionary<string, string>
         {
             ["box.wooden.large"] = "LARGE WOODEN BOX", ["woodbox_deployed"] = "SMALL WOODEN BOX",
@@ -173,9 +184,9 @@ namespace Oxide.Plugins
         private static readonly Dictionary<string, string> BoxTitle = new Dictionary<string, string>
         { ["LARGE WOODEN BOX"] = "Large Wooden Box", ["SMALL WOODEN BOX"] = "Small Wooden Box", ["STORAGE BARREL"] = "Storage Barrel", ["COFFIN"] = "Coffin", ["FRIDGE"] = "Fridge",
           ["SMALL STASH"] = "Small Stash", ["DROP BOX"] = "Drop Box", ["MAILBOX"] = "Mailbox", ["VENDING MACHINE"] = "Vending Machine Storage", ["LOCKER"] = "Locker",
-          ["COMPOSTER"] = "Composter", ["SMALL REFINERY"] = "Small Refinery", ["CAMPFIRE"] = "Camp Fire", ["BARBEQUE"] = "Barbeque", ["FURNACE"] = "Furnace", ["LARGE FURNACE"] = "Large Furnace" };
+          ["COMPOSTER"] = "Composter", ["SMALL REFINERY"] = "Small Refinery", ["CAMPFIRE"] = "Camp Fire", ["BARBEQUE"] = "Barbeque", ["FURNACE"] = "Furnace", ["LARGE FURNACE"] = "Large Furnace", ["RECYCLER"] = "Recycler" };
         private static readonly HashSet<string> NotStorage = new HashSet<string>
-        { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "Recycler", "ResearchTable", "RepairBench", "MixingTable", "Workbench", "LootContainer",
+        { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "ResearchTable", "RepairBench", "MixingTable", "Workbench", "LootContainer",
           "DroppedItemContainer", "LiquidContainer", "FlameTurret", "GunTrap", "SlotMachine", "BigWheelBettingTerminal", "CardTable", "IndustrialCrafter", "FuelGenerator" };
         private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
         // the box's slots: storage boxes, and things like the electric wall cabinet and vending machine that keep theirs another way
@@ -251,6 +262,7 @@ namespace Oxide.Plugins
         {
             if (WhyNot(e) != null) return null;
             string k; if (BoxOf.TryGetValue(e.ShortPrefabName ?? "", out k)) return k;
+            if (IsA(e, RecyclerType)) return "RECYCLER";
             if (IsLight(e)) return "LIGHTS";
             if (IsA(e, OvenType)) return "OTHER FIRES";
             for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
@@ -262,6 +274,7 @@ namespace Oxide.Plugins
             bool on; return config.Boxes.TryGetValue(k, out on) && on ? k : null;
         }
         private static readonly HashSet<string> OvenType = new HashSet<string> { "BaseOven" };
+        private static readonly HashSet<string> RecyclerType = new HashSet<string> { "Recycler" };
         private static readonly Dictionary<string, int[]> OvenLayout = new Dictionary<string, int[]>
         {   // fuel, input, output: as Rust's screens show them
             ["campfire"] = new[] { 1, 1, 2 }, ["furnace"] = new[] { 1, 2, 3 }, ["furnace.large"] = new[] { 2, 5, 10 },
@@ -349,6 +362,21 @@ namespace Oxide.Plugins
                 if (DropSubmit(e) != null) s.Buttons.Add(new object[] { new[] { 1261f, 823, 1452, 904 }, "submit" }); else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });
                 return s;
             }
+            if (IsA(e, RecyclerType))
+            {   // Rust's screen: RECYCLER title, Input bar 485-517, 6 input slots 529-616, Output bar 631-662 (efficiency on the right), 6 output slots 674-761,
+                // Controls bar 776-808, then Turn On (1261-1453 x 823-904) and its sentence (1462-1808)
+                s.Top = 485 - BARH; s.Bottom = 916; s.NoSort = true;   // input and output share one container: sorting would mix them
+                s.Bars.Add(new[] { 1247f, 485, 1821, 517 }); s.Labels.Add(new object[] { "Input", 1263f, 485f, 1500f, 517f, 18, "MiddleLeft" });
+                s.Bars.Add(new[] { 1247f, 631, 1821, 662 }); s.Labels.Add(new object[] { "Output", 1263f, 631f, 1500f, 662f, 18, "MiddleLeft" });
+                s.Labels.Add(new object[] { RecyclerRate(e), 1500f, 631f, 1805f, 662f, 18, "MiddleRight", GREENTX });
+                for (var i = 0; i < 6; i++) { float x = 1258 + 93 * i; s.Holes.Add(new[] { x, 529, x + 87, 616 }); s.Holes.Add(new[] { x, 674, x + 87, 761 }); }
+                s.Bars.Add(new[] { 1247f, 776, 1821, 808 }); s.Labels.Add(new object[] { "Controls", 1263f, 776f, 1500f, 808f, 18, "MiddleLeft" });
+                s.Bars.Add(new[] { 1247f, 811, 1821, 916 });
+                var on = IsOn(e);
+                s.Labels.Add(new object[] { on ? "The Recycler is on. It stops by itself when there is nothing left to recycle." : "The Recycler is off. Input items to recycle and switch it on.", 1462f, 823f, 1808f, 904f, 16, "MiddleCenter" });
+                s.Buttons.Add(new object[] { new[] { 1261f, 823, 1453, 904 }, "recycle" });
+                return s;
+            }
             if (IsLight(e))
             {   // Rust's screen: LOOT title, a "Loot" bar 1249-1819 x 788-820, then the fuel slot(s) centred below at 830-914 (84 wide)
                 s.Top = 820 - BARH; s.Bottom = 925;   // our top bar sits over Rust's LOOT title and "Loot" bar
@@ -403,6 +431,40 @@ namespace Oxide.Plugins
                 var ps = m.GetParameters();
                 if (ps.Length == 2 && ps.Any(x => x.ParameterType == typeof(int)) && ps.Any(x => x.ParameterType == typeof(BasePlayer))) return m;
             }
+            return null;
+        }
+        // "50% EFFICIENCY, 5 SEC": read from the recycler (safe zone / radtown / normal) the way Rust works it out, found by name so updates can't break the build
+        private static string RecyclerRate(BaseEntity r)
+        {
+            float eff = -1, secs = -1;
+            try
+            {
+                foreach (var m in r.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    if (m.GetParameters().Length != 0 || m.ReturnType != typeof(float)) continue;
+                    if (eff < 0 && m.Name.IndexOf("Efficiency", StringComparison.OrdinalIgnoreCase) >= 0) eff = (float)m.Invoke(r, null);
+                    else if (secs < 0 && (m.Name.IndexOf("Duration", StringComparison.OrdinalIgnoreCase) >= 0 || m.Name.IndexOf("RecycleTime", StringComparison.OrdinalIgnoreCase) >= 0)) secs = (float)m.Invoke(r, null);
+                }
+            }
+            catch { }
+            if (eff < 0)
+            {
+                var safe = false; try { var m = Method(r, "InSafeZone"); if (m != null) safe = (bool)m.Invoke(r, null); } catch { }
+                var f = Field(r, safe ? "safezoneRecycleEfficiency" : "recycleEfficiency") ?? Field(r, "recycleEfficiency");
+                eff = f is float ? (float)f : 0.5f;
+            }
+            if (secs < 0) { var f = Field(r, "recycleTime") ?? Field(r, "recycleDuration"); secs = f is float ? (float)f : 5f; }
+            return "RATE " + Mathf.RoundToInt(eff * 100) + "|" + secs.ToString("0.#", CultureInfo.InvariantCulture);   // the panel writes it out in the player's language
+        }
+        private void ToggleRecycler(BasePlayer p, BaseEntity r)
+        {
+            var on = IsOn(r);
+            if (!on && (Inv(r)?.itemList.All(i => i == null || i.position > 5) ?? true)) { Reply(p, Cm("Put something in the input to recycle.")); return; }
+            try { Method(r, on ? "StopRecycling" : "StartRecycling")?.Invoke(r, null); } catch { }
+        }
+        private object OnRecyclerToggle(BaseEntity r, BasePlayer by)
+        {   // Rust's own switch or ours: redraw for everyone looking
+            NextTick(() => { foreach (var kv in viewing.ToList()) if (kv.Value == r) { var q = BasePlayer.FindByID(kv.Key); if (q != null) Draw(q, r); } });
             return null;
         }
         private void ToggleOven(BasePlayer p, BaseEntity oven)
@@ -607,6 +669,19 @@ namespace Oxide.Plugins
             foreach (var kv in Images)
                 try { img[kv.Key] = FileStorage.server.StoreByCrc(CommunityEntity.ServerInstance.net.ID, FileStorage.Type.png, Convert.FromBase64String(kv.Value)).ToString(); }
                 catch (Exception ex) { PrintWarning($"Could not store image {kv.Key}: {ex.Message}"); }
+            timer.Every(1f, WatchOnOff);
+        }
+        // recyclers stop by themselves when empty and fires when the fuel runs out: keep Turn On / Turn Off right for whoever is looking
+        private readonly Dictionary<ulong, bool> lastOn = new Dictionary<ulong, bool>();
+        private void WatchOnOff()
+        {
+            foreach (var kv in viewing.ToList())
+            {
+                var e = kv.Value; if (e == null || e.IsDestroyed || !(IsA(e, RecyclerType) || IsA(e, OvenType))) { lastOn.Remove(kv.Key); continue; }
+                var on = IsOn(e); bool was;
+                if (lastOn.TryGetValue(kv.Key, out was) && was != on) { var q = BasePlayer.FindByID(kv.Key); if (q != null) Draw(q, e); }
+                lastOn[kv.Key] = on;
+            }
         }
         private void Unload() { foreach (var p in BasePlayer.activePlayerList) Hide(p); }
 
@@ -674,6 +749,7 @@ namespace Oxide.Plugins
             {
                 case "vclose": Hide(p); return;   // /bsa's X
                 case "sort": if (inVirt) SortFake(p); else SortBox(p, box); Draw(p, box); return;
+                case "recycle": if (box != null && !inVirt) { ToggleRecycler(p, box); NextTick(() => Draw(p, box)); } return;
                 case "oven": if (box != null && !inVirt) { ToggleOven(p, box); NextTick(() => Draw(p, box)); } return;
                 case "submit": if (box != null && !inVirt) { try { DropSubmit(box)?.Invoke(box, new object[] { p }); } catch { } NextTick(() => Draw(p, box)); } return;
                 case "swap": { int r; if (box != null && !inVirt && a.Length > 1 && int.TryParse(a[1], out r)) Swap(p, box, r); } return;
@@ -897,7 +973,7 @@ namespace Oxide.Plugins
                     foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) { var rr = r; TopGrad(ui, UiBg, (ga, gb) => P(rr[0] - PX, ga, rr[2] - PX, gb), rr[1] - PY, rr[3] - PY); }
                 }
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
-                foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
+                foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : ((string)t[0]).StartsWith("RATE ") ? ((string)t[0]).Substring(5).Split('|')[0] + "% " + T("EFFICIENCY") + ", " + ((string)t[0]).Split('|')[1] + " " + T("SEC") : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), t.Length > 7 ? (string)t[7] : (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
             }
             // top bar: logo tile with the theme glow, title and the box's name
             TopGrad(ui, UiBg, (a, b) => P(0, a, PW, b), 0, BARH); ui.Box(UiBg, "1 1 1 0.06", P(0, BARH - 1, PW, BARH));
@@ -950,6 +1026,7 @@ namespace Oxide.Plugins
                 {   // our own TURN ON / OFF and Swap, in the panel's colours
                     var r = (float[])b[0]; var cmd = (string)b[1]; Func<float, float, float, float, Dictionary<string, object>> Q = (x1, y1, x2, y2) => P(x1 - PX, y1 - shp.Top, x2 - PX, y2 - shp.Top);
                     if (cmd == "oven") { var on = IsOn(box); ui.Button(name, on ? AccA(.95f) : GREEN, Q(r[0], r[1], r[2], r[3]), T(on ? "TURN OFF" : "TURN ON"), 18, BRIGHT, "bs oven", grad); }
+                    else if (cmd == "recycle") { var on = IsOn(box); ui.Button(name, on ? AccA(.95f) : GREEN, Q(r[0], r[1], r[2], r[3]), T(on ? "Turn Off" : "Turn On"), 26, BRIGHT, "bs recycle", grad); }
                     else if (cmd == "submit") ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("Submit"), 26, BRIGHT, "bs submit", grad);
                     else ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("Swap"), 20, BRIGHT, "bs " + cmd, grad);
                 }
