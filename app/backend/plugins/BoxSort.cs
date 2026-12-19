@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.4.0")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.4.1")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -855,7 +855,14 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, string> img = new Dictionary<string, string>();
         private string Img(string k) { string v; return img.TryGetValue(k, out v) ? v : ""; }
         // the box's rows decide where the panel goes: Rust stacks the rows up from the bottom of the screen
-        private static int Rows(BaseEntity box) => box == null || Inv(box) == null ? 8 : box.ShortPrefabName == "dropbox.deployed" ? 2 : Mathf.Clamp(Mathf.CeilToInt(Inv(box).capacity / 6f), 1, 8);
+        private static int Rows(BaseEntity box) => box == null || Inv(box) == null ? 8 : box.ShortPrefabName == "dropbox.deployed" ? 2 : Mathf.Clamp(Mathf.CeilToInt(Slots(box) / 6f), 1, 8);
+        // loot crates shrink their container to what spawned and show the rest as locked (checkered) slots: Rust's screen still has all of them
+        private static int Slots(BaseEntity box)
+        {
+            var c = Inv(box)?.capacity ?? 0;
+            if (IsA(box, LootType)) { var f = Field(box, "inventorySlots"); if (f is int && (int)f > c) c = (int)f; }
+            return c;
+        }
         private static float SlotTop(int rows) => 919 - 93 * rows;
         private static float PanelTop(int rows) => SlotTop(rows) - M - BARH;
         private static float PanelH(int rows) => 912 + M - PanelTop(rows);
