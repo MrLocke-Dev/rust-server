@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.3")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.4")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -528,15 +528,17 @@ namespace Oxide.Plugins
             Show(p, null); Pop(p, true);
         }
         private readonly HashSet<string> reported = new HashSet<string>();
+        // admins only: why a box has no panel, in their chat and the server console (once per box type), so it can be sent to me as it is
+        private void AdminNote(BasePlayer p, string msg) { Puts(msg); p.ChatMessage("<color=#e0a030>[BoxSort admin]</color> " + msg); }
         private void OnLootEntity(BasePlayer p, BaseEntity e)
         {
             var box = e as StorageContainer; if (p == null || e == null) return;
-            if (box == null) { var key = "type:" + e.GetType().Name; if (IsAdmin(p) && reported.Add(key)) Puts($"No panel on '{e.ShortPrefabName}' ({e.GetType().Name}): it isn't a storage container"); return; }
+            if (box == null) { var key = "type:" + e.GetType().Name; if (IsAdmin(p) && reported.Add(key)) AdminNote(p, $"No panel on '{e.ShortPrefabName}' ({e.GetType().Name}): it isn't a storage container"); return; }
             if (IsVirt(p)) Hide(p);   // a real box opened: the normal panel instead
             if (KindOf(box) == null)
             {   // admins: say once in the server console why a box has no panel, so it's easy to report
                 var why = WhyNot(box) ?? "turned off in /bsa"; var key = (box.ShortPrefabName ?? "?") + why;
-                if (IsAdmin(p) && reported.Add(key)) Puts($"No panel on '{box.ShortPrefabName}' ({box.GetType().Name}): {why}");
+                if (IsAdmin(p) && reported.Add(key)) AdminNote(p, $"No panel on '{box.ShortPrefabName}' ({box.GetType().Name}, {box.inventory?.capacity ?? 0} slots): {why}");
                 return;
             }
             if (!CanUse(p)) return;
@@ -792,7 +794,10 @@ namespace Oxide.Plugins
                     float a1 = Mathf.Max(0, r[0] - PX - 1), b1 = Mathf.Max(BARH - 1, r[1] - PY - 1), a2 = Mathf.Min(PW, r[2] - PX + 1), b2 = Mathf.Min(PH, r[3] - PY + 1);
                     if (b2 - b1 > 40) piece(a1, b1, a2, b2); else ui.Box(UiBg, GradAt(((b1 + b2) / 2) / PH), P(a1, b1, a2, b2));
                 }
-                // (Rust's grey bars behind the buttons aren't drawn: the background runs straight through, only the buttons and words sit on it)
+                foreach (var b in shape.Bars)
+                {   // the bars behind the buttons: the same colour as the bottom (footer) of the plugins' pop-ups
+                    foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) { var rr = r; TopGrad(ui, UiBg, (ga, gb) => P(rr[0] - PX, ga, rr[2] - PX, gb), rr[1] - PY, rr[3] - PY); }
+                }
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
                 foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
             }
