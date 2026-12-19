@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.9")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.4.0")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -62,6 +62,7 @@ namespace Oxide.Plugins
             "Only admins can use this.",
             "It needs fuel to turn on.",
             "Put something in the input to recycle.",
+            "Your inventory is full.",
         };
         // each chat message has an ON / OFF button in the settings pop-up: turned off, it isn't sent
         private bool MsgOff(string def) => config.MessagesOff != null && config.MessagesOff.Contains(def);
@@ -104,6 +105,10 @@ namespace Oxide.Plugins
             ["The Recycler is off. Input items to recycle and switch it on."] = new[] { "Der Recycler ist aus. Lege Gegenstände ein und schalte ihn ein.", "Le recycleur est éteint. Ajoutez des objets à recycler et allumez-le.", "El reciclador está apagado. Añade objetos para reciclar y enciéndelo.", "Переработчик выключен. Положите предметы и включите его." },
             ["The Recycler is on. It stops by itself when there is nothing left to recycle."] = new[] { "Der Recycler läuft. Er stoppt von selbst, wenn nichts mehr zu recyceln ist.", "Le recycleur est allumé. Il s'arrête tout seul quand il n'y a plus rien à recycler.", "El reciclador está encendido. Se detiene solo cuando no queda nada que reciclar.", "Переработчик включён. Он остановится сам, когда перерабатывать будет нечего." },
             ["Put something in the input to recycle."] = new[] { "Lege zuerst etwas zum Recyceln ein.", "Mettez d'abord quelque chose à recycler.", "Pon primero algo para reciclar.", "Сначала положите что-нибудь для переработки." },
+            ["TAKE ALL"] = new[] { "ALLES NEHMEN", "TOUT PRENDRE", "TOMAR TODO", "ЗАБРАТЬ ВСЁ" },
+            ["Your inventory is full."] = new[] { "Dein Inventar ist voll.", "Votre inventaire est plein.", "Tu inventario está lleno.", "Ваш инвентарь заполнен." },
+            ["LOOT CRATES"] = new[] { "BEUTEKISTEN", "CAISSES DE BUTIN", "CAJAS DE BOTÍN", "ЯЩИКИ С ДОБЫЧЕЙ" },
+            ["DROPPED BAGS"] = new[] { "FALLENGELASSENE TASCHEN", "SACS TOMBÉS", "BOLSAS CAÍDAS", "ВЫПАВШИЕ СУМКИ" },
             ["Loot"] = new[] { "Beute", "Butin", "Botín", "Добыча" },
             ["LIGHTS"] = new[] { "LICHTER", "LUMIÈRES", "LUCES", "СВЕТИЛЬНИКИ" },
             ["Press this button to submit the contents. You cannot undo this."] = new[] { "Mit diesem Knopf wird der Inhalt abgeschickt. Das lässt sich nicht rückgängig machen.", "Ce bouton envoie le contenu. Impossible d'annuler.", "Este botón envía el contenido. No se puede deshacer.", "Эта кнопка отправит содержимое. Отменить нельзя." },
@@ -171,7 +176,7 @@ namespace Oxide.Plugins
         // the composter, small refinery and locker have their own screens, so they get the bar on top of their screen instead.
         // Not: furnaces / ovens / campfires, the tool cupboard (Auto Upgrade's panel), shops, recyclers, benches, loot crates, turrets and fuel tanks.
         private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX",
-            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "RECYCLER", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
+            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "RECYCLER", "LOOT CRATES", "DROPPED BAGS", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
         private static readonly Dictionary<string, string> BoxOf = new Dictionary<string, string>
         {
             ["box.wooden.large"] = "LARGE WOODEN BOX", ["woodbox_deployed"] = "SMALL WOODEN BOX",
@@ -186,8 +191,8 @@ namespace Oxide.Plugins
           ["SMALL STASH"] = "Small Stash", ["DROP BOX"] = "Drop Box", ["MAILBOX"] = "Mailbox", ["VENDING MACHINE"] = "Vending Machine Storage", ["LOCKER"] = "Locker",
           ["COMPOSTER"] = "Composter", ["SMALL REFINERY"] = "Small Refinery", ["CAMPFIRE"] = "Camp Fire", ["BARBEQUE"] = "Barbeque", ["FURNACE"] = "Furnace", ["LARGE FURNACE"] = "Large Furnace", ["RECYCLER"] = "Recycler" };
         private static readonly HashSet<string> NotStorage = new HashSet<string>
-        { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "ResearchTable", "RepairBench", "MixingTable", "Workbench", "LootContainer",
-          "DroppedItemContainer", "LiquidContainer", "FlameTurret", "GunTrap", "SlotMachine", "BigWheelBettingTerminal", "CardTable", "IndustrialCrafter", "FuelGenerator" };
+        { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "ResearchTable", "RepairBench", "MixingTable", "Workbench",
+          "LiquidContainer", "FlameTurret", "GunTrap", "SlotMachine", "BigWheelBettingTerminal", "CardTable", "IndustrialCrafter", "FuelGenerator" };
         private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
         // the box's slots: storage boxes, and things like the electric wall cabinet and vending machine that keep theirs another way
         private static readonly Dictionary<Type, Func<BaseEntity, ItemContainer>> invGetters = new Dictionary<Type, Func<BaseEntity, ItemContainer>>();
@@ -251,7 +256,7 @@ namespace Oxide.Plugins
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
             if (e == null || e.IsDestroyed || Inv(e) == null) return "no inventory";
             var pf = e.ShortPrefabName ?? "";
-            if (BoxOf.ContainsKey(pf) || IsLight(e)) return null;
+            if (BoxOf.ContainsKey(pf) || IsLight(e) || IsA(e, LootType) || IsA(e, BagType)) return null;
             if (Inv(e).capacity < 2) return "only " + Inv(e).capacity + " slot";
             for (var t = e.GetType(); t != null; t = t.BaseType) if (NotStorage.Contains(t.Name)) return "it is a " + t.Name;
             if (pf.Contains("fuel") || pf.Contains("ammo")) return "fuel / ammo slot";
@@ -263,6 +268,8 @@ namespace Oxide.Plugins
             if (WhyNot(e) != null) return null;
             string k; if (BoxOf.TryGetValue(e.ShortPrefabName ?? "", out k)) return k;
             if (IsA(e, RecyclerType)) return "RECYCLER";
+            if (IsA(e, LootType)) return "LOOT CRATES";
+            if (IsA(e, BagType)) return "DROPPED BAGS";
             if (IsLight(e)) return "LIGHTS";
             if (IsA(e, OvenType)) return "OTHER FIRES";
             for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
@@ -275,6 +282,10 @@ namespace Oxide.Plugins
         }
         private static readonly HashSet<string> OvenType = new HashSet<string> { "BaseOven" };
         private static readonly HashSet<string> RecyclerType = new HashSet<string> { "Recycler" };
+        private static readonly HashSet<string> LootType = new HashSet<string> { "LootContainer" };              // crates, barrels, airdrops, hackable crates, food boxes...
+        private static readonly HashSet<string> BagType = new HashSet<string> { "DroppedItemContainer" };      // death bags and dropped backpacks
+        // TAKE ALL by the settings icon: loot, and the recycler's output
+        private static bool HasTakeAll(BaseEntity e) => e != null && (IsA(e, LootType) || IsA(e, BagType) || IsA(e, RecyclerType));
         private static readonly Dictionary<string, int[]> OvenLayout = new Dictionary<string, int[]>
         {   // fuel, input, output: as Rust's screens show them
             ["campfire"] = new[] { 1, 1, 2 }, ["furnace"] = new[] { 1, 2, 3 }, ["furnace.large"] = new[] { 2, 5, 10 },
@@ -455,6 +466,20 @@ namespace Oxide.Plugins
             }
             if (secs < 0) { var f = Field(r, "recycleTime") ?? Field(r, "recycleDuration"); secs = f is float ? (float)f : 5f; }
             return "RATE " + Mathf.RoundToInt(eff * 100) + "|" + secs.ToString("0.#", CultureInfo.InvariantCulture);   // the panel writes it out in the player's language
+        }
+        private void TakeAll(BasePlayer p, BaseEntity box)
+        {   // everything into the player's inventory (recycler: just the output); what doesn't fit stays where it is
+            var inv = Inv(box); if (inv == null || p?.inventory == null) return;
+            var rec = IsA(box, RecyclerType); int took = 0, left = 0;
+            foreach (var it in inv.itemList.ToList())
+            {
+                if (it == null || rec && it.position < 6) continue;
+                var before = it.amount;
+                if (it.MoveToContainer(p.inventory.containerMain) || it.MoveToContainer(p.inventory.containerBelt)) { took++; continue; }
+                if (it.amount < before) took++;
+                left++;
+            }
+            if (left > 0) Reply(p, Cm("Your inventory is full."));
         }
         private void ToggleRecycler(BasePlayer p, BaseEntity r)
         {
@@ -749,6 +774,7 @@ namespace Oxide.Plugins
             {
                 case "vclose": Hide(p); return;   // /bsa's X
                 case "sort": if (inVirt) SortFake(p); else SortBox(p, box); Draw(p, box); return;
+                case "take": if (box != null && !inVirt && HasTakeAll(box)) { TakeAll(p, box); NextTick(() => Draw(p, box)); } return;
                 case "recycle": if (box != null && !inVirt) { ToggleRecycler(p, box); NextTick(() => Draw(p, box)); } return;
                 case "oven": if (box != null && !inVirt) { ToggleOven(p, box); NextTick(() => Draw(p, box)); } return;
                 case "submit": if (box != null && !inVirt) { try { DropSubmit(box)?.Invoke(box, new object[] { p }); } catch { } NextTick(() => Draw(p, box)); } return;
@@ -1010,7 +1036,15 @@ namespace Oxide.Plugins
             }
             List<Fake> f = null; if (isVirt) fakes.TryGetValue(p.userID, out f);
             var any = isVirt ? f != null && f.Any(x => x != null) : Inv(box) != null && Inv(box).itemList.Count > 0;
-            if (shp == null || !shp.NoSort)
+            var take = !isVirt && HasTakeAll(box);
+            if (take)
+            {   // TAKE ALL next to the settings icon (green when there's something to take)
+                float tx2b = PW - 58 - gx, tx1b = tx2b - 120;
+                var canTake = IsA(box, RecyclerType) ? Inv(box) != null && Inv(box).itemList.Any(i => i != null && i.position >= 6) : any;
+                if (canTake) ui.Button(name, GREEN, P(tx1b, 9 + TY, tx2b, 47 + TY), T("TAKE ALL"), 18, BRIGHT, "bs take", grad);
+                else { ui.Box(name, GREY, P(tx1b, 9 + TY, tx2b, 47 + TY)); ui.Text(name, T("TAKE ALL"), 18, P(tx1b, 9 + TY, tx2b, 47 + TY), MUTED, "MiddleCenter"); }
+            }
+            if (!take && (shp == null || !shp.NoSort))
             {
                 float sx2 = PW - 58 - gx, sx1 = sx2 - 92;
                 if (any) ui.Button(name, GREEN, P(sx1, 9 + TY, sx2, 47 + TY), T("SORT"), 18, BRIGHT, "bs sort", grad);
