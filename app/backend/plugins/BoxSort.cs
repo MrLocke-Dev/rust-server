@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.8")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.9")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -104,7 +104,6 @@ namespace Oxide.Plugins
             ["The Recycler is off. Input items to recycle and switch it on."] = new[] { "Der Recycler ist aus. Lege Gegenstände ein und schalte ihn ein.", "Le recycleur est éteint. Ajoutez des objets à recycler et allumez-le.", "El reciclador está apagado. Añade objetos para reciclar y enciéndelo.", "Переработчик выключен. Положите предметы и включите его." },
             ["The Recycler is on. It stops by itself when there is nothing left to recycle."] = new[] { "Der Recycler läuft. Er stoppt von selbst, wenn nichts mehr zu recyceln ist.", "Le recycleur est allumé. Il s'arrête tout seul quand il n'y a plus rien à recycler.", "El reciclador está encendido. Se detiene solo cuando no queda nada que reciclar.", "Переработчик включён. Он остановится сам, когда перерабатывать будет нечего." },
             ["Put something in the input to recycle."] = new[] { "Lege zuerst etwas zum Recyceln ein.", "Mettez d'abord quelque chose à recycler.", "Pon primero algo para reciclar.", "Сначала положите что-нибудь для переработки." },
-            ["Use the research table to learn how to craft new items using scrap."] = new[] { "Mit dem Forschungstisch lernst du mit Schrott, neue Gegenstände herzustellen.", "Utilisez la table de recherche pour apprendre à fabriquer de nouveaux objets avec de la ferraille.", "Usa la mesa de investigación para aprender a fabricar objetos nuevos con chatarra.", "Используйте исследовательский стол, чтобы изучать новые предметы за металлолом." },
             ["Loot"] = new[] { "Beute", "Butin", "Botín", "Добыча" },
             ["LIGHTS"] = new[] { "LICHTER", "LUMIÈRES", "LUCES", "СВЕТИЛЬНИКИ" },
             ["Press this button to submit the contents. You cannot undo this."] = new[] { "Mit diesem Knopf wird der Inhalt abgeschickt. Das lässt sich nicht rückgängig machen.", "Ce bouton envoie le contenu. Impossible d'annuler.", "Este botón envía el contenido. No se puede deshacer.", "Эта кнопка отправит содержимое. Отменить нельзя." },
@@ -172,7 +171,7 @@ namespace Oxide.Plugins
         // the composter, small refinery and locker have their own screens, so they get the bar on top of their screen instead.
         // Not: furnaces / ovens / campfires, the tool cupboard (Auto Upgrade's panel), shops, recyclers, benches, loot crates, turrets and fuel tanks.
         private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX",
-            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "RECYCLER", "REPAIR BENCH", "RESEARCH TABLE", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
+            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "RECYCLER", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
         private static readonly Dictionary<string, string> BoxOf = new Dictionary<string, string>
         {
             ["box.wooden.large"] = "LARGE WOODEN BOX", ["woodbox_deployed"] = "SMALL WOODEN BOX",
@@ -185,9 +184,9 @@ namespace Oxide.Plugins
         private static readonly Dictionary<string, string> BoxTitle = new Dictionary<string, string>
         { ["LARGE WOODEN BOX"] = "Large Wooden Box", ["SMALL WOODEN BOX"] = "Small Wooden Box", ["STORAGE BARREL"] = "Storage Barrel", ["COFFIN"] = "Coffin", ["FRIDGE"] = "Fridge",
           ["SMALL STASH"] = "Small Stash", ["DROP BOX"] = "Drop Box", ["MAILBOX"] = "Mailbox", ["VENDING MACHINE"] = "Vending Machine Storage", ["LOCKER"] = "Locker",
-          ["COMPOSTER"] = "Composter", ["SMALL REFINERY"] = "Small Refinery", ["CAMPFIRE"] = "Camp Fire", ["BARBEQUE"] = "Barbeque", ["FURNACE"] = "Furnace", ["LARGE FURNACE"] = "Large Furnace", ["RECYCLER"] = "Recycler", ["REPAIR BENCH"] = "Repair Bench", ["RESEARCH TABLE"] = "Research Table" };
+          ["COMPOSTER"] = "Composter", ["SMALL REFINERY"] = "Small Refinery", ["CAMPFIRE"] = "Camp Fire", ["BARBEQUE"] = "Barbeque", ["FURNACE"] = "Furnace", ["LARGE FURNACE"] = "Large Furnace", ["RECYCLER"] = "Recycler" };
         private static readonly HashSet<string> NotStorage = new HashSet<string>
-        { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "MixingTable", "Workbench", "LootContainer",
+        { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "ResearchTable", "RepairBench", "MixingTable", "Workbench", "LootContainer",
           "DroppedItemContainer", "LiquidContainer", "FlameTurret", "GunTrap", "SlotMachine", "BigWheelBettingTerminal", "CardTable", "IndustrialCrafter", "FuelGenerator" };
         private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
         // the box's slots: storage boxes, and things like the electric wall cabinet and vending machine that keep theirs another way
@@ -252,7 +251,7 @@ namespace Oxide.Plugins
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
             if (e == null || e.IsDestroyed || Inv(e) == null) return "no inventory";
             var pf = e.ShortPrefabName ?? "";
-            if (BoxOf.ContainsKey(pf) || IsLight(e) || IsA(e, RepairType) || IsA(e, ResearchType)) return null;
+            if (BoxOf.ContainsKey(pf) || IsLight(e)) return null;
             if (Inv(e).capacity < 2) return "only " + Inv(e).capacity + " slot";
             for (var t = e.GetType(); t != null; t = t.BaseType) if (NotStorage.Contains(t.Name)) return "it is a " + t.Name;
             if (pf.Contains("fuel") || pf.Contains("ammo")) return "fuel / ammo slot";
@@ -264,8 +263,6 @@ namespace Oxide.Plugins
             if (WhyNot(e) != null) return null;
             string k; if (BoxOf.TryGetValue(e.ShortPrefabName ?? "", out k)) return k;
             if (IsA(e, RecyclerType)) return "RECYCLER";
-            if (IsA(e, RepairType)) return "REPAIR BENCH";
-            if (IsA(e, ResearchType)) return "RESEARCH TABLE";
             if (IsLight(e)) return "LIGHTS";
             if (IsA(e, OvenType)) return "OTHER FIRES";
             for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
@@ -278,8 +275,6 @@ namespace Oxide.Plugins
         }
         private static readonly HashSet<string> OvenType = new HashSet<string> { "BaseOven" };
         private static readonly HashSet<string> RecyclerType = new HashSet<string> { "Recycler" };
-        private static readonly HashSet<string> RepairType = new HashSet<string> { "RepairBench" };
-        private static readonly HashSet<string> ResearchType = new HashSet<string> { "ResearchTable" };
         private static readonly Dictionary<string, int[]> OvenLayout = new Dictionary<string, int[]>
         {   // fuel, input, output: as Rust's screens show them
             ["campfire"] = new[] { 1, 1, 2 }, ["furnace"] = new[] { 1, 2, 3 }, ["furnace.large"] = new[] { 2, 5, 10 },
@@ -365,24 +360,6 @@ namespace Oxide.Plugins
                 s.Bars.Add(new[] { 1247f, 811, 1821, 916 });
                 s.Labels.Add(new object[] { "Press this button to submit the contents. You cannot undo this.", 1462f, 823f, 1808f, 904f, 16, "MiddleCenter" });
                 if (DropSubmit(e) != null) s.Buttons.Add(new object[] { new[] { 1261f, 823, 1452, 904 }, "submit" }); else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });
-                return s;
-            }
-            if (IsA(e, ResearchType))
-            {   // Rust's screen: RESEARCH TABLE title, an info box 220-316 (fixed text: redrawn), the item slot 1249-1441 x 322-514 and its text 1447-1819,
-                // research cost 1249-1621 x 520-640 and its number 1627-1819, the scrap slot 1249-1441 x 646-838 and its text, the research button bar 844-916.
-                // Everything but the info box changes with the item, so Rust's own show through.
-                s.Top = 220 - BARH; s.Bottom = 916; s.NoSort = true;
-                s.Bars.Add(new[] { 1247f, 220, 1821, 316 });
-                s.Labels.Add(new object[] { "Use the research table to learn how to craft new items using scrap.", 1275f, 220f, 1795f, 316f, 18, "MiddleLeft" });
-                foreach (var h in new[] { new[] { 1249f, 322, 1441, 514 }, new[] { 1447f, 322, 1819, 514 }, new[] { 1249f, 520, 1621, 640 }, new[] { 1627f, 520, 1819, 640 },
-                                          new[] { 1249f, 646, 1441, 838 }, new[] { 1447f, 646, 1819, 838 }, new[] { 1249f, 844, 1819, 916 } }) s.Holes.Add(h);
-                return s;
-            }
-            if (IsA(e, RepairType))
-            {   // Rust's screen: REPAIR BENCH title, a bar 655-686, the item slot 1249-1423 x 695-869, the info box 1435-1819 (cost, skins, "Drag an item here"),
-                // a bar 878-910 (the repair button when there's an item). They all change with the item, so Rust's own show through; we cover the rest.
-                s.Top = 655 - BARH; s.Bottom = 910; s.NoSort = true;
-                s.Holes.Add(new[] { 1249f, 655, 1819, 686 }); s.Holes.Add(new[] { 1249f, 695, 1423, 869 }); s.Holes.Add(new[] { 1435f, 695, 1819, 869 }); s.Holes.Add(new[] { 1249f, 878, 1819, 910 });
                 return s;
             }
             if (IsA(e, RecyclerType))
