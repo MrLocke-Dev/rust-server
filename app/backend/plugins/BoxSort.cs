@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.8")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.9")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -90,7 +90,10 @@ namespace Oxide.Plugins
             ["SORT"] = new[] { "SORTIEREN", "TRIER", "ORDENAR", "СОРТ." },
             ["TURN ON"] = new[] { "EINSCHALTEN", "ALLUMER", "ENCENDER", "ВКЛЮЧИТЬ" },
             ["TURN OFF"] = new[] { "AUSSCHALTEN", "ÉTEINDRE", "APAGAR", "ВЫКЛЮЧИТЬ" },
-            ["SUBMIT"] = new[] { "ABSENDEN", "ENVOYER", "ENVIAR", "ОТПРАВИТЬ" },
+            ["Submit"] = new[] { "Absenden", "Envoyer", "Enviar", "Отправить" },
+            ["Swap"] = new[] { "Tauschen", "Échanger", "Cambiar", "Сменить" },
+            ["Controls"] = new[] { "Steuerung", "Commandes", "Controles", "Управление" },
+            ["Press this button to submit the contents. You cannot undo this."] = new[] { "Mit diesem Knopf wird der Inhalt abgeschickt. Das lässt sich nicht rückgängig machen.", "Ce bouton envoie le contenu. Impossible d'annuler.", "Este botón envía el contenido. No se puede deshacer.", "Эта кнопка отправит содержимое. Отменить нельзя." },
             ["DEPOSIT"] = new[] { "EINWURF", "DÉPÔT", "DEPÓSITO", "ВЛОЖИТЬ" },
             ["Press SUBMIT to send what's in the slots. You can't undo this."] = new[] { "ABSENDEN schickt den Inhalt ab. Das lässt sich nicht rückgängig machen.", "ENVOYER envoie le contenu. Impossible d'annuler.", "ENVIAR manda el contenido. No se puede deshacer.", "ОТПРАВИТЬ отправит содержимое. Отменить нельзя." },
             ["SWAP"] = new[] { "TAUSCHEN", "ÉCHANGER", "CAMBIAR", "СМЕНИТЬ" },
@@ -236,12 +239,19 @@ namespace Oxide.Plugins
             s.Lines.Add(new[] { 1532.5f, y1, 1534.5f, y2 - 10 });
             s.Labels.Add(new object[] { "▼", 1523.5f, y2 - 16, 1543.5f, y2 + 2, 13, "MiddleCenter" });
         }
-        // the panels are laid out like Auto Upgrade's: each part of the screen sits on its own card (the cupboard's WOOD / STONE cards and UPKEEP row),
-        // with its name in the card's top-left corner, on the theme's dark-to-colour background. Rust's slots show through the cards.
-        private static void Card(Shape s, string label, float y1, float y2, float x1 = 1258, float x2 = 1810)
-        {
-            s.Cards.Add(new[] { x1, y1, x2, y2 });
-            if (label != null) s.Labels.Add(new object[] { label, x1 + 14, y1 + 6, x1 + 300, y1 + 30, 14, "MiddleLeft" });
+        // screens that aren't the 6-wide grid: the panel covers the whole screen with Auto Upgrade's background, Rust's slots show through,
+        // and everything else Rust draws there (its words, bars, arrows and buttons) is drawn again in the same place, in our design.
+        // All of it measured from Rust at 1080p.
+        private static void Arrow(Shape s, float c1, float c2, float bottom, float tip)
+        {   // Rust's bracket from a row of slots and the arrow down to the next row
+            if (c2 - c1 > 1)
+            {
+                s.Lines.Add(new[] { c1 - 1, bottom + 18, c1 + 1, bottom + 34 }); s.Lines.Add(new[] { c2 - 1, bottom + 18, c2 + 1, bottom + 34 });
+                s.Lines.Add(new[] { c1 - 1, bottom + 32, c2 + 1, bottom + 34 });
+                s.Lines.Add(new[] { 1532.5f, bottom + 33, 1534.5f, tip - 9 });
+            }
+            else s.Lines.Add(new[] { 1532.5f, bottom + 18, 1534.5f, tip - 9 });
+            s.Labels.Add(new object[] { "▼", 1523.5f, tip - 15, 1543.5f, tip + 3, 14, "MiddleCenter" });
         }
         private Shape ShapeOf(StorageContainer e, BasePlayer viewer = null)
         {
@@ -254,35 +264,28 @@ namespace Oxide.Plugins
                 {
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
-                    Card(s, null, t - 3, t + 201, 1249, 1815);   // one card per outfit: its slots, and its name + SWAP along the bottom
-                    s.Labels.Add(new object[] { "OUTFIT " + (set + 1), 1263f, t + 165, 1500f, t + 199, 16, "MiddleLeft" });
-                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1680f, t + 167, 1810, t + 197 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
+                    s.Bars.Add(new[] { 1249, t + 165, 1816, t + 199 });   // Rust's Swap bar
+                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 166, 1622, t + 198 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
                 }
                 return s;
             }
             if (k == "COMPOSTER")
             {
                 float c1, c2, d1, d2; s.Top = 441; s.Bottom = 915;
-                Card(s, "INPUT", 546, 686); SlotRow(s, 5, 590, out c1, out c2);
-                Card(s, "OUTPUT", 714, 851); SlotRow(s, 3, 758, out d1, out d2);
-                s.Labels.Add(new object[] { "▼", 1523.5f, 690f, 1543.5f, 710f, 13, "MiddleCenter" });
-                Card(s, null, 853, 910);
-                s.Holes.Add(new[] { 1300f, 861, 1722, 882 }); s.Holes.Add(new[] { 1732f, 855, 1765, 889 });   // Rust's progress bar and its icon (they only show, nothing to press)
+                s.Labels.Add(new object[] { "INPUT", 1285f, 555f, 1500f, 580f, 16, "MiddleLeft" }); SlotRow(s, 5, 590, out c1, out c2);
+                s.Labels.Add(new object[] { "OUTPUT", 1285f, 723f, 1500f, 748f, 16, "MiddleLeft" }); SlotRow(s, 3, 758, out d1, out d2);
+                Arrow(s, c1, c2, 676, 741);
+                s.Holes.Add(new[] { 1300f, 861, 1722, 882 }); s.Holes.Add(new[] { 1732f, 855, 1765, 889 });   // Rust's progress bar and its icon (they only show)
                 return s;
             }
             if (k == "DROP BOX" && !DropOwner(e, viewer))
-            {   // someone posting into a drop box: 4 slots to drop items in, then SUBMIT (ours)
+            {   // someone posting into a drop box
                 s.Top = 607; s.Bottom = 915;
-                Card(s, null, 681, 771);
-                s.Labels.Add(new object[] { "DEPOSIT", 1272f, 681f, 1350f, 771f, 14, "MiddleLeft" });
                 for (var i = 0; i < 4; i++) s.Holes.Add(new[] { 1357f + 90 * i, 683, 1441f + 90 * i, 767 });
-                Card(s, "CONTROLS", 776, 912);
-                if (DropSubmit(e) != null)
-                {
-                    s.Buttons.Add(new object[] { new[] { 1272f, 815, 1452, 900 }, "submit" });
-                    s.Labels.Add(new object[] { "Press SUBMIT to send what's in the slots. You can't undo this.", 1466f, 815f, 1800f, 900f, 15, "MiddleLeft" });
-                }
-                else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });   // Rust's Submit if this Rust has nothing we can call
+                s.Bars.Add(new[] { 1249f, 776, 1818, 808 }); s.Labels.Add(new object[] { "Controls", 1263f, 776f, 1500f, 808f, 16, "MiddleLeft" });
+                s.Bars.Add(new[] { 1249f, 811, 1818, 915 });
+                s.Labels.Add(new object[] { "Press this button to submit the contents. You cannot undo this.", 1462f, 823f, 1808f, 904f, 16, "MiddleCenter" });
+                if (DropSubmit(e) != null) s.Buttons.Add(new object[] { new[] { 1261f, 823, 1452, 904 }, "submit" }); else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });
                 return s;
             }
             if (IsA(e, OvenType))
@@ -290,17 +293,15 @@ namespace Oxide.Plugins
                 int fuel = OvenSlots(e, "fuelSlots"), input = OvenSlots(e, "inputSlots"), output = OvenSlots(e, "outputSlots");
                 bool big = output > 5 || input > 5 || fuel > 5;
                 float ft = big ? 299 : 407, it = big ? 467 : 575, ot = big ? 643 : 743, a1, a2, b1, b2, c1, c2, x1, x2;
-                int orows = (output + 4) / 5;
                 s.Top = (big ? 247 : 355) - BARH; s.Bottom = 915;
-                Card(s, "FUEL", ft - 44, ft + 97); SlotRow(s, Math.Min(5, fuel), ft, out a1, out a2);
-                Card(s, "INPUT", it - 44, it + 97); SlotRow(s, Math.Min(5, input), it, out b1, out b2);
-                Card(s, "OUTPUT", ot - 44, ot + 93 * (orows - 1) + 97); SlotRow(s, Math.Min(5, output), ot, out c1, out c2);
-                for (var r = 1; r < orows; r++) SlotRow(s, Math.Min(5, output - r * 5), ot + 93 * r, out x1, out x2);
-                s.Labels.Add(new object[] { "▼", 1523.5f, ft + 97, 1543.5f, it - 44, 13, "MiddleCenter" });
-                s.Labels.Add(new object[] { "▼", 1523.5f, it + 97, 1543.5f, ot - 44, 13, "MiddleCenter" });
-                Card(s, null, 866, 912); s.Labels.Add(new object[] { "CONTROLS", 1272f, 866f, 1500f, 912f, 16, "MiddleLeft" });
-                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1680f, 870, 1806, 908 }, "oven" });
-                else s.Holes.Add(new[] { 1684f, 868, 1818, 915 });   // Rust's TURN ON if this Rust has no way to call it
+                s.Labels.Add(new object[] { "FUEL", 1285f, ft - 35, 1500f, ft - 11, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, fuel), ft, out a1, out a2);
+                s.Labels.Add(new object[] { "INPUT", 1285f, it - 35, 1500f, it - 11, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, input), it, out b1, out b2);
+                s.Labels.Add(new object[] { "OUTPUT", 1285f, (big ? 612 : ot - 23) - 12, 1500f, (big ? 612 : ot - 23) + 12, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, output), ot, out c1, out c2);
+                for (var r = 1; r * 5 < output; r++) SlotRow(s, Math.Min(5, output - r * 5), ot + 93 * r, out x1, out x2);
+                Arrow(s, a1, a2, ft + 87, it - 17); Arrow(s, b1, b2, it + 87, big ? 618 : ot - 17);
+                s.Bars.Add(new[] { 1249f, 868, 1818, 915 }); s.Labels.Add(new object[] { "CONTROLS", 1261f, 868f, 1500f, 915f, 18, "MiddleLeft" });
+                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1684f, 868, 1818, 915 }, "oven" });
+                else s.Holes.Add(new[] { 1684f, 868, 1818, 915 });
                 return s;
             }
             return null;
@@ -791,8 +792,7 @@ namespace Oxide.Plugins
                     float a1 = Mathf.Max(0, r[0] - PX - 1), b1 = Mathf.Max(BARH - 1, r[1] - PY - 1), a2 = Mathf.Min(PW, r[2] - PX + 1), b2 = Mathf.Min(PH, r[3] - PY + 1);
                     if (b2 - b1 > 40) piece(a1, b1, a2, b2); else ui.Box(UiBg, GradAt(((b1 + b2) / 2) / PH), P(a1, b1, a2, b2));
                 }
-                foreach (var c in shape.Cards) foreach (var r in Cut(c[0], c[1], c[2], c[3], shape.Holes)) ui.Box(UiBg, CardCol, P(r[0] - PX - 0.5f, r[1] - PY - 0.5f, r[2] - PX + 0.5f, r[3] - PY + 0.5f));
-                foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, "1 1 1 0.05", P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
+                foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, "1 1 1 0.07", P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
                 foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
             }
@@ -844,8 +844,8 @@ namespace Oxide.Plugins
                 {   // our own TURN ON / OFF and Swap, in the panel's colours
                     var r = (float[])b[0]; var cmd = (string)b[1]; Func<float, float, float, float, Dictionary<string, object>> Q = (x1, y1, x2, y2) => P(x1 - PX, y1 - shp.Top, x2 - PX, y2 - shp.Top);
                     if (cmd == "oven") { var on = IsOn(box); ui.Button(name, on ? AccA(.95f) : GREEN, Q(r[0], r[1], r[2], r[3]), T(on ? "TURN OFF" : "TURN ON"), 18, BRIGHT, "bs oven", grad); }
-                    else if (cmd == "submit") ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("SUBMIT"), 22, BRIGHT, "bs submit", grad);
-                    else ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("SWAP"), 18, BRIGHT, "bs " + cmd, grad);
+                    else if (cmd == "submit") ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("Submit"), 26, BRIGHT, "bs submit", grad);
+                    else ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("Swap"), 20, BRIGHT, "bs " + cmd, grad);
                 }
             if (isVirt && f != null)
                 for (var i = 0; i < rows * 6; i++)
