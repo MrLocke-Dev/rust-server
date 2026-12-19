@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.4")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.5")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -259,19 +259,19 @@ namespace Oxide.Plugins
             var s = new Shape();
             if (k == "LOCKER")
             {
-                s.Top = 222; s.Bottom = 915;
+                s.Top = 222; s.Bottom = 926;
                 for (var set = 0; set < 3; set++)
                 {
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
-                    s.Bars.Add(new[] { 1249, t + 165, 1816, t + 199 });   // Rust's Swap bar
+                    s.Bars.Add(new[] { 1252, t + 165, 1812, t + 199 });   // Rust's Swap bar, lined up with the slots above it
                     if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 168, 1622, t + 197 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
                 }
                 return s;
             }
             if (k == "COMPOSTER")
             {
-                float c1, c2, d1, d2; s.Top = 441; s.Bottom = 915;
+                float c1, c2, d1, d2; s.Top = 441; s.Bottom = 926;
                 s.Labels.Add(new object[] { "INPUT", 1285f, 555f, 1500f, 580f, 16, "MiddleLeft" }); SlotRow(s, 5, 590, out c1, out c2);
                 s.Labels.Add(new object[] { "OUTPUT", 1285f, 723f, 1500f, 748f, 16, "MiddleLeft" }); SlotRow(s, 3, 758, out d1, out d2);
                 Arrow(s, c1, c2, 676, 741);
@@ -280,7 +280,7 @@ namespace Oxide.Plugins
             }
             if (k == "DROP BOX" && !DropOwner(e, viewer))
             {   // someone posting into a drop box
-                s.Top = 607; s.Bottom = 915;
+                s.Top = 607; s.Bottom = 926;
                 for (var i = 0; i < 4; i++) s.Holes.Add(new[] { 1357f + 90 * i, 683, 1441f + 90 * i, 767 });
                 s.Bars.Add(new[] { 1249f, 776, 1818, 808 }); s.Labels.Add(new object[] { "Controls", 1263f, 776f, 1500f, 808f, 16, "MiddleLeft" });
                 s.Bars.Add(new[] { 1249f, 811, 1818, 915 });
@@ -293,7 +293,7 @@ namespace Oxide.Plugins
                 int fuel = OvenSlots(e, "fuelSlots"), input = OvenSlots(e, "inputSlots"), output = OvenSlots(e, "outputSlots");
                 bool big = output > 5 || input > 5 || fuel > 5;
                 float ft = big ? 299 : 407, it = big ? 467 : 575, ot = big ? 643 : 743, a1, a2, b1, b2, c1, c2, x1, x2;
-                s.Top = (big ? 247 : 355) - BARH; s.Bottom = 915;
+                s.Top = (big ? 247 : 355) - BARH; s.Bottom = 926;
                 s.Labels.Add(new object[] { "FUEL", 1285f, ft - 35, 1500f, ft - 11, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, fuel), ft, out a1, out a2);
                 s.Labels.Add(new object[] { "INPUT", 1285f, it - 35, 1500f, it - 11, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, input), it, out b1, out b2);
                 s.Labels.Add(new object[] { "OUTPUT", 1285f, (big ? 612 : ot - 23) - 12, 1500f, (big ? 612 : ot - 23) + 12, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, output), ot, out c1, out c2);
