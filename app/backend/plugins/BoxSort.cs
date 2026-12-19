@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.0")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.1")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -137,19 +137,45 @@ namespace Oxide.Plugins
         #region Boxes and sorting
 
         // the boxes that get the panel: player-placed ones with Rust's plain 6-wide loot grid (never loot crates; the locker has its own screen)
-        private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE" };
+        // every storage box in the game that opens Rust's normal 6-wide loot grid gets the panel.
+        // Not: ovens / furnaces / campfires (fuel slots), the tool cupboard (Auto Upgrade's panel), lockers (their own outfit screen),
+        // shops, recyclers, crafting benches, loot crates, turrets and fuel tanks.
+        private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX", "VEHICLE STORAGE", "OTHER STORAGE" };
         private static readonly Dictionary<string, string> BoxOf = new Dictionary<string, string>
         {
             ["box.wooden.large"] = "LARGE WOODEN BOX", ["woodbox_deployed"] = "SMALL WOODEN BOX",
             ["storage_barrel_b"] = "STORAGE BARREL", ["storage_barrel_c"] = "STORAGE BARREL",
-            ["coffinstorage"] = "COFFIN", ["fridge.deployed"] = "FRIDGE",
+            ["coffinstorage"] = "COFFIN", ["fridge.deployed"] = "FRIDGE", ["small_stash_deployed"] = "SMALL STASH",
+            ["dropbox.deployed"] = "DROP BOX", ["mailbox.deployed"] = "MAILBOX",
         };
         private static readonly Dictionary<string, string> BoxTitle = new Dictionary<string, string>
-        { ["LARGE WOODEN BOX"] = "Large Wooden Box", ["SMALL WOODEN BOX"] = "Small Wooden Box", ["STORAGE BARREL"] = "Storage Barrel", ["COFFIN"] = "Coffin", ["FRIDGE"] = "Fridge" };
+        { ["LARGE WOODEN BOX"] = "Large Wooden Box", ["SMALL WOODEN BOX"] = "Small Wooden Box", ["STORAGE BARREL"] = "Storage Barrel", ["COFFIN"] = "Coffin", ["FRIDGE"] = "Fridge",
+          ["SMALL STASH"] = "Small Stash", ["DROP BOX"] = "Drop Box", ["MAILBOX"] = "Mailbox" };
+        private static readonly HashSet<string> NotStorage = new HashSet<string>
+        { "BaseOven", "BuildingPrivlidge", "Locker", "VendingMachine", "NPCVendingMachine", "ShopFront", "Recycler", "ResearchTable", "RepairBench", "MixingTable",
+          "Workbench", "LootContainer", "DroppedItemContainer", "LiquidContainer", "Composter", "PlanterBox", "FlameTurret", "GunTrap", "SlotMachine",
+          "BigWheelBettingTerminal", "CardTable", "Hopper", "FuelGenerator", "IndustrialCrafter", "HitchTrough" };
+        private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
+        private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
+        private static string RawKind(StorageContainer e)
+        {
+            if (e == null || e.IsDestroyed || e.inventory == null || e.inventory.capacity < 4 || IsA(e, NotStorage)) return null;
+            var pf = e.ShortPrefabName ?? ""; if (pf.Contains("fuel") || pf.Contains("ammo")) return null;
+            string k; if (BoxOf.TryGetValue(pf, out k)) return k;
+            for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
+            return "OTHER STORAGE";
+        }
         private string KindOf(StorageContainer e)
         {
-            string k; if (e == null || e.IsDestroyed || e.OwnerID == 0 || e.inventory == null || !BoxOf.TryGetValue(e.ShortPrefabName, out k)) return null;
+            var k = RawKind(e); if (k == null) return null;
             bool on; return config.Boxes.TryGetValue(k, out on) && on ? k : null;
+        }
+        // the panel's title: the box's own name ("Storage Barrel"), or a tidy version of its prefab name for the rest
+        private static string TitleOf(StorageContainer e)
+        {
+            string k = RawKind(e), t; if (k != null && BoxTitle.TryGetValue(k, out t)) return t;
+            var n = (e?.ShortPrefabName ?? "storage").Replace(".deployed", "").Replace("_deployed", "").Replace('_', ' ').Replace('.', ' ').Trim();
+            return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(n.ToLowerInvariant());
         }
         private static readonly string[] Modes = { "NAME", "CATEGORY", "AMOUNT" };
         private readonly Dictionary<ulong, int> modeOf = new Dictionary<ulong, int>();   // each player's picked sort (until the server restarts)
@@ -524,7 +550,7 @@ namespace Oxide.Plugins
             if (!string.IsNullOrEmpty(config.Logo)) ui.Url(tile, config.Logo.Trim(), Cui.L(0, 0, 1, 1, 1, 1)); else ui.Png(tile, Img("logo"), Cui.L(0, 0, 1, 1, 1, 1));   // LOGO IMAGE: your own, or the default logo
             float gx = isVirt ? 44 : 0, tx2 = PW - 58 - gx - 92 - 6 - 160 - 4;   // the text stops short of the sort controls
             ui.Text(UiBg, "BOX SORT", 22, P(70, 7 + TY, tx2, 31 + TY), BRIGHT);
-            string title; BoxTitle.TryGetValue(isVirt ? "LARGE WOODEN BOX" : KindOf(box) ?? "", out title);
+            string title = isVirt ? "Large Wooden Box" : TitleOf(box);
             ui.Text(UiBg, title ?? "", 14, P(70, 30 + TY, tx2, 50 + TY), BRIGHT, "MiddleLeft", false);
             // behind the whole panel, in Rust's "Under" layer (below the loot screen, so dragging works): gives the slots an even dark background
             if (!isVirt) { ui.Add("Under", UiUnder, Cui.Screen(PX, PY, PX + PW, PY + PH)); ui.Box(UiUnder, SlotUnder, Cui.L(0, 0, 1, 1, 1, 1)); }
