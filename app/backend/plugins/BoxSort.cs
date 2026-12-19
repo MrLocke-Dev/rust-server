@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.2")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.3")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -187,6 +187,23 @@ namespace Oxide.Plugins
         private bool BarOnly(StorageContainer e) { var k = KindOf(e); return k != null && BarTop.ContainsKey(k); }
         // the panel's title: the box's own name, as Rust shows it ("Industrial Storage Vertical Barrel")
         private static Dictionary<string, string> deployName;
+        // the prefab an item places (found by name, so it keeps working whatever Rust calls its deploy component)
+        private static string DeployPath(ItemDefinition d)
+        {
+            if (d == null) return null;
+            try
+            {
+                foreach (var c in d.GetComponents<Component>())
+                {
+                    if (c == null) continue;
+                    var f = c.GetType().GetField("entityPrefab"); var r = f?.GetValue(c); if (r == null) continue;
+                    var t = r.GetType(); var v = t.GetProperty("resourcePath")?.GetValue(r, null) ?? t.GetField("resourcePath")?.GetValue(r);
+                    if (v is string) return (string)v;
+                }
+            }
+            catch { }
+            return null;
+        }
         private static string TitleOf(StorageContainer e)
         {
             string k = RawKind(e), t; if (k != null && k != "OTHER STORAGE" && k != "VEHICLE STORAGE" && BoxTitle.TryGetValue(k, out t)) return t;
@@ -195,7 +212,7 @@ namespace Oxide.Plugins
                 deployName = new Dictionary<string, string>();
                 foreach (var d in ItemManager.itemList)
                 {
-                    var dep = d?.GetComponent<ItemModDeploy>(); var path = dep?.entityPrefab?.resourcePath;
+                    var path = DeployPath(d);
                     if (!string.IsNullOrEmpty(path) && !deployName.ContainsKey(path)) deployName[path] = d.displayName?.english ?? d.shortname;
                 }
             }
