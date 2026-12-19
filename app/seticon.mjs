@@ -9,7 +9,7 @@ const gid = groups.length ? groups[0].id : 1, lang = groups.length ? groups[0].l
 ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, gid, lang, ico.icons.map(i => i.data));
 const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
 if (vi) { vi.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'Rust Server', FileDescription: 'Rust Server', CompanyName: 'BottleOfLean', LegalCopyright: 'BottleOfLean', OriginalFilename: 'Rust Server.exe' });
-  vi.setFileVersion(0, 2, 1, 0, 1033); vi.setProductVersion(0, 2, 1, 0, 1033); vi.outputToResourceEntries(res.entries); }
+  vi.setFileVersion(0, 2, 2, 0, 1033); vi.setProductVersion(0, 2, 2, 0, 1033); vi.outputToResourceEntries(res.entries); }
 res.outputResource(exe);
 fs.writeFileSync(file, Buffer.from(exe.generate()));
 console.log('icon set, groups', groups.length);

@@ -15,12 +15,12 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
-VIProductVersion "0.2.1.0"
+VIProductVersion "0.2.2.0"
 VIAddVersionKey "ProductName" "Rust Server"
 VIAddVersionKey "FileDescription" "Rust Server installer"
 VIAddVersionKey "CompanyName" "BottleOfLean"
-VIAddVersionKey "FileVersion" "0.2.1"
-VIAddVersionKey "ProductVersion" "0.2.1"
+VIAddVersionKey "FileVersion" "0.2.2"
+VIAddVersionKey "ProductVersion" "0.2.2"
 VIAddVersionKey "LegalCopyright" "BottleOfLean"
 
 Section "Install"
@@ -34,7 +34,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "DisplayName" "Rust Server"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "DisplayIcon" "$INSTDIR\Rust Server.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "Publisher" "BottleOfLean"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "DisplayVersion" "0.2.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "DisplayVersion" "0.2.2"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "UninstallString" '"$INSTDIR\Uninstall Rust Server.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RustServer" "NoRepair" 1

@@ -171,7 +171,9 @@ function power(i, after) {
   else {
     if (S['settings.update_on_start'] !== false) { D.extra.push([now(), 'Updating ' + s.name + ' before start (SteamCMD app_update 258550)', 'SERVER'], [now(), 'Success! App 258550 fully installed.', 'SERVER']); toast('Updating ' + s.name + ', then starting...'); }
     else toast('Starting ' + s.name + '...');
-    setTimeout(() => { s.run = true; s.fps = 60; s.up = '0m'; D.extra.push([now(), 'Server startup complete', 'SERVER']); render(); toast(s.name + ' is running'); }, 1400);
+    s.busy = S['settings.update_on_start'] !== false ? 'UPDATING' : 'STARTING'; render();
+    setTimeout(() => { s.busy = 'STARTING'; render(); }, 1500);
+    setTimeout(() => { s.busy = null; s.run = true; s.fps = 60; s.up = '0m'; D.extra.push([now(), 'Server startup complete', 'SERVER']); render(); toast(s.name + ' is running'); }, 3500);
   }
 }
 const now = () => new Date().toTimeString().slice(0, 8);
@@ -189,7 +191,8 @@ function homeInit(n) {
       if (c.endsWith('running')) { let x = setPill(pills[0], s.name, 16, 487); setPill(pills[1], on ? 'ON' : 'OFF', x, 487); }
       else setPill(pills[1], on ? 'ON' : 'OFF', 16 + 14 + 'DAILY 06:00'.length * 7 + 6, 487);
       pills[1].style.background = rgba(on ? COL.GREEN : COL.PILL); dtx(pills[1])[0].style.color = rgba(on ? COL.GREENTX : COL.PILLTX);
-      b.onclick = () => { if (c.endsWith('running')) power(sel); else { D.auto[sel] = !D.auto[sel]; render(); toast('Auto restart ' + (D.auto[sel] ? 'on' : 'off') + ' for ' + s.name); } };
+      b.onclick = () => { if (c.endsWith('running')) { if (s.busy) return toast(s.name + ' is ' + s.busy.toLowerCase() + '. Please wait.'); power(sel); } else { D.auto[sel] = !D.auto[sel]; render(); toast('Auto restart ' + (D.auto[sel] ? 'on' : 'off') + ' for ' + s.name); } };
+      if (c.endsWith('running') && s.busy) { b.style.background = rgba('0.25 0.29 0.34 1'); if (im) im.style.opacity = .35; }
     }
     if (c === 'rs.qgo open_server_folder' || c === 'rs.qgo plugins') { const pills = [...b.parentElement.children].filter(x => !x.classList.contains('tx') && !x.classList.contains('btn'));
       if (c.endsWith('folder')) setPill(pills[0], 'C:\\RUSTSERVER\\' + s.name.replace(/ /g, '_'), 16, 487);
@@ -225,7 +228,11 @@ function homeInit(n) {
   const date = Object.values(n).find(d => d.classList && d.classList.contains('tx') && /^\d{1,2} [A-Z]+ \d{4}$/.test(d.textContent));
   if (date) date.textContent += '  ' + new Date().toTimeString().slice(0, 5);
   const pw = allBtns(n).find(b => b._cmd === 'rs.power');
-  if (pw) { dtx(pw)[0].textContent = s.run ? 'STOP' : 'START'; pw.style.background = rgba(s.run ? '0.80 0.25 0.16 0.95' : COL.GREEN); if (!s.run) pw.dataset.acc = ''; pw.onclick = () => power(sel); }
+  if (pw) { const wait = s.busy;   // STOP only shows once the server has fully loaded
+    dtx(pw)[0].textContent = wait ? wait + '...' : s.run ? 'STOP' : 'START'; pw.style.background = rgba(wait ? '0.25 0.29 0.34 1' : s.run ? '0.80 0.25 0.16 0.95' : COL.GREEN); if (!s.run) pw.dataset.acc = '';
+    pw.onclick = () => wait ? toast(s.name + ' is ' + wait.toLowerCase() + '. Please wait.') : power(sel);
+    if (wait) { badge.style.background = rgba(COL.WARN); bt.textContent = wait; bt.style.color = rgba(COL.WARNTX); badge.style.width = ((14 + wait.length * 8) / 1920 * 100) + '%'; badge.style.left = ((1860 - 14 - wait.length * 8 - 40) / 1920 * 100) + '%';
+      n['@SM.HeroDesc'].textContent = n['@SM.HeroDesc'].textContent.split('\n')[0] + '\n' + (wait === 'UPDATING' ? 'Updating with SteamCMD before it starts...' : 'Starting up. This takes a few minutes the first time.'); } }
 }
 
 // ---------- list pages ----------

@@ -104,7 +104,7 @@ function joinInfo(s, ips) {
 // ---------- start / stop ----------
 function power(i) {
   const s = SV[i]; if (!s) return;
-  if (s.status === 'RUNNING' || s.status === 'STARTING') confirmDo(`Stop ${s.name}? ${s.pl} player${s.pl === 1 ? '' : 's'} will be disconnected. The server is saved first.`, () => { toast('Stopping ' + s.name + '...'); call('stop', s.id); });
+  if (s.status === 'RUNNING') confirmDo(`Stop ${s.name}? ${s.pl} player${s.pl === 1 ? '' : 's'} will be disconnected. The server is saved first.`, () => { toast('Stopping ' + s.name + '...'); call('stop', s.id); });
   else if (s.status === 'STOPPED') { toast(S['settings.update_on_start'] === false ? 'Starting ' + s.name + '...' : 'Updating ' + s.name + ', then starting...'); call('start', s.id); }
   else toast(s.name + ' is busy (' + s.status.toLowerCase() + ')');
 }
@@ -128,7 +128,8 @@ function homeInit(n) {
       const x = c.endsWith('running') ? setPill(pills[0], s.name, 16, 487) : setPill(pills[0], 'DAILY ' + ['06:00', '04:00', '12:00', '18:00'][S['settings.restart_time'] || 0], 16, 487);
       setPill(pills[1], lab, x, 487);
       pills[1].style.background = rgba(on ? COL.GREEN : COL.PILL); dtx(pills[1])[0].style.color = rgba(on ? COL.GREENTX : COL.PILLTX);
-      b.onclick = () => power(sel);
+      b.onclick = () => busy ? toast(s.name + ' is ' + s.status.toLowerCase() + '. Please wait.') : power(sel);
+      if (c.endsWith('running') && busy) { b.style.background = rgba('0.25 0.29 0.34 1'); if (im) im.style.opacity = .35; }
       if (c.endsWith('restart')) b.onclick = () => { toast('Auto restart ' + (s.autoRestart ? 'off' : 'on') + ' for ' + s.name); call('setAuto', s.id); };
     }
     else if (c === 'rs.qgo join_this_server') { setPill(pills[1], 'client.connect localhost:' + s.port, 16 + 14 + 14 + 6, 487); b.onclick = () => call('ips').then(ips => joinInfo(s, ips)).catch(() => joinInfo(s, {})); }
@@ -161,7 +162,10 @@ function homeInit(n) {
   const date = Object.values(n).find(d => d.classList && d.classList.contains('tx') && /^\d{1,2} [A-Z]+ \d{4}$/.test(d.textContent));
   if (date) date.textContent += '  ' + new Date().toTimeString().slice(0, 5);
   const pw = allBtns(n).find(b => b._cmd === 'rs.power');
-  if (pw) { const run = s.status !== 'STOPPED'; dtx(pw)[0].textContent = run ? 'STOP' : 'START'; pw.style.background = rgba(run ? '0.80 0.25 0.16 0.95' : COL.GREEN); if (!run) pw.dataset.acc = ''; pw.onclick = () => power(sel); }
+  if (pw) { const run = s.status === 'RUNNING', wait = busy;   // STOP only shows once the server has fully loaded
+    dtx(pw)[0].textContent = wait ? s.status + '...' : run ? 'STOP' : 'START';
+    pw.style.background = rgba(wait ? '0.25 0.29 0.34 1' : run ? '0.80 0.25 0.16 0.95' : COL.GREEN); if (!run) pw.dataset.acc = '';
+    pw.style.cursor = wait ? 'default' : ''; pw.onclick = () => wait ? toast(s.name + ' is ' + s.status.toLowerCase() + '. Please wait.') : power(sel); }
   window._prog = m => { if (cur === 'home' && SRV() && m.id === SRV().id && SRV().status === 'UPDATING' && m.text) n['@SM.HeroDesc'].textContent = n['@SM.HeroDesc'].textContent.split('\n')[0] + '\n' + m.text; };
 }
 
