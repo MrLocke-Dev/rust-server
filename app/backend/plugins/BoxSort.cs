@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.4")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.5")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -217,9 +217,9 @@ namespace Oxide.Plugins
                 s.Top = 222; s.Bottom = 915;
                 for (var set = 0; set < 3; set++)
                 {
-                    float t = 300 + 208.5f * set;
-                    for (var i = 0; i < 7; i++) { float x = 1251 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 80, x + 75, t + 155 }); }
-                    s.Bars.Add(new[] { 1249, t + 163, 1818, t + 198 }); s.Holes.Add(new[] { 1433, t + 163, 1622, t + 198 });   // the Swap button stays Rust's
+                    float t = 299 + 208.5f * set;
+                    for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
+                    s.Bars.Add(new[] { 1249, t + 165, 1818, t + 199 }); s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });   // the Swap button stays Rust's
                 }
                 return s;
             }
@@ -668,7 +668,7 @@ namespace Oxide.Plugins
             Action<float, float, float, float> piece = (a, b, c, d) =>
             {
                 const int seg = 8;
-                for (var i = 0; i < seg; i++) { float s1 = b + (d - b) * i / seg, s2 = b + (d - b) * (i + 1) / seg; ui.Box(UiBg, GradAt((s1 + s2) / 2 / PH), P(a, s1, c, s2 + (i < seg - 1 ? 0.5f : 0))); }
+                for (var i = 0; i < seg; i++) { float s1 = b + (d - b) * i / seg, s2 = b + (d - b) * (i + 1) / seg; ui.Box(UiBg, GradAt((s1 + s2) / 2 / PH), P(a, s1, c, s2 + (i < seg - 1 ? 1f : 0))); }
             };
             if (!bar) {
             piece(0, BARH, PW, Y0); piece(0, Y0, X0, y1); piece(x1, Y0, PW, y1); piece(0, y1, PW, PH);
@@ -677,8 +677,12 @@ namespace Oxide.Plugins
             }
             else
             {   // the whole screen, with holes for Rust's slots and buttons, and its labels drawn again
+                // each piece overlaps its neighbours by a pixel, so no see-through hairlines show where pieces meet (Rust rounds every edge to the screen)
                 foreach (var r in Cut(PX, PY + BARH, PX + PW, PY + PH, shape.Holes))
-                    if (r[3] - r[1] > 40) piece(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY); else ui.Box(UiBg, GradAt(((r[1] + r[3]) / 2 - PY) / PH), P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY + 0.5f));
+                {
+                    float a1 = Mathf.Max(0, r[0] - PX - 1), b1 = Mathf.Max(BARH - 1, r[1] - PY - 1), a2 = Mathf.Min(PW, r[2] - PX + 1), b2 = Mathf.Min(PH, r[3] - PY + 1);
+                    if (b2 - b1 > 40) piece(a1, b1, a2, b2); else ui.Box(UiBg, GradAt(((b1 + b2) / 2) / PH), P(a1, b1, a2, b2));
+                }
                 foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, "1 1 1 0.05", P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
                 foreach (var t in shape.Labels) ui.Text(UiBg, (string)t[0], (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
