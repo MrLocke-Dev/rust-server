@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using Newtonsoft.Json;
 using Oxide.Core;
 using Oxide.Game.Rust.Cui;
@@ -12,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.5")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.6")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -59,6 +60,7 @@ namespace Oxide.Plugins
             "Merged {count} stacks.",
             "This box is empty.",
             "Only admins can use this.",
+            "It needs fuel to turn on.",
         };
         // each chat message has an ON / OFF button in the settings pop-up: turned off, it isn't sent
         private bool MsgOff(string def) => config.MessagesOff != null && config.MessagesOff.Contains(def);
@@ -86,6 +88,10 @@ namespace Oxide.Plugins
         {
             ["Sort this box"] = new[] { "Diese Kiste sortieren", "Trier cette boîte", "Ordenar esta caja", "Сортировать ящик" },
             ["SORT"] = new[] { "SORTIEREN", "TRIER", "ORDENAR", "СОРТ." },
+            ["TURN ON"] = new[] { "EINSCHALTEN", "ALLUMER", "ENCENDER", "ВКЛЮЧИТЬ" },
+            ["TURN OFF"] = new[] { "AUSSCHALTEN", "ÉTEINDRE", "APAGAR", "ВЫКЛЮЧИТЬ" },
+            ["SWAP"] = new[] { "TAUSCHEN", "ÉCHANGER", "CAMBIAR", "СМЕНИТЬ" },
+            ["It needs fuel to turn on."] = new[] { "Zum Einschalten braucht es Brennstoff.", "Il faut du combustible pour l'allumer.", "Necesita combustible para encenderse.", "Нужно топливо, чтобы включить." },
             ["NAME"] = new[] { "NAME", "NOM", "NOMBRE", "ИМЯ" },
             ["CATEGORY"] = new[] { "KATEGORIE", "CATÉGORIE", "CATEGORÍA", "КАТЕГОРИЯ" },
             ["AMOUNT"] = new[] { "MENGE", "QUANTITÉ", "CANTIDAD", "КОЛ-ВО" },
@@ -195,7 +201,7 @@ namespace Oxide.Plugins
 
         // screens that aren't the 6-wide grid (fires and furnaces, the composter, the locker): the panel covers the whole screen and draws its
         // labels again on top; only Rust's slots and buttons show through (so items drag and TURN ON / Swap work as normal). Measured from Rust at 1080p.
-        private class Shape { public float Top, Bottom; public readonly List<float[]> Holes = new List<float[]>(), Lines = new List<float[]>(), Bars = new List<float[]>(); public readonly List<object[]> Labels = new List<object[]>(); }
+        private class Shape { public float Top, Bottom; public readonly List<float[]> Holes = new List<float[]>(), Lines = new List<float[]>(), Bars = new List<float[]>(); public readonly List<object[]> Labels = new List<object[]>(), Buttons = new List<object[]>(); }
         private static void SlotRow(Shape s, int n, float top, out float c1, out float c2)
         {   // up to 5 slots, centred like Rust's (87 wide, 93 apart)
             float w = n * 93 - 6, x = 1533.5f - w / 2; c1 = x + 43.5f; c2 = x + w - 43.5f;
@@ -219,7 +225,8 @@ namespace Oxide.Plugins
                 {
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
-                    s.Bars.Add(new[] { 1249, t + 165, 1818, t + 199 }); s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });   // the Swap button stays Rust's
+                    s.Bars.Add(new[] { 1249, t + 165, 1818, t + 199 });
+                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 165, 1622, t + 199 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });   // our Swap (Rust's if this Rust has no swap we can call)   // the Swap button stays Rust's
                 }
                 return s;
             }
@@ -244,11 +251,43 @@ namespace Oxide.Plugins
                 for (var r = 1; r * 5 < output; r++) SlotRow(s, Math.Min(5, output - r * 5), ot + 93 * r, out x1, out x2);
                 Join(s, a1, a2, ft + 87 + 12, it - 6); Join(s, b1, b2, it + 87 + 12, ot - 6);
                 s.Bars.Add(new[] { 1249f, 868, 1818, 915 }); s.Labels.Add(new object[] { "CONTROLS", 1261f, 868f, 1500f, 915f, 18, "MiddleLeft" });
-                s.Holes.Add(new[] { 1684f, 868, 1818, 915 });   // TURN ON stays Rust's button
+                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1684f, 868, 1818, 915 }, "oven" });
+                else s.Holes.Add(new[] { 1684f, 868, 1818, 915 });   // our TURN ON / OFF (Rust's if this Rust has no way to call it)
                 return s;
             }
             return null;
         }
+        // our own buttons call the same things Rust's buttons do (found by name, so a Rust update can't stop the plugin compiling)
+        private static MethodInfo Method(object o, string name) { try { return o?.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null); } catch { return null; } }
+        private static bool IsOn(object o) { try { var m = Method(o, "IsOn"); return m != null && (bool)m.Invoke(o, null); } catch { return false; } }
+        private static MethodInfo LockerEquip(object locker)
+        {   // Rust's own "equip this row" on the locker: takes the row number and the player
+            if (locker == null) return null;
+            foreach (var m in locker.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (m.Name.IndexOf("Equip", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var ps = m.GetParameters();
+                if (ps.Length == 2 && ps.Any(x => x.ParameterType == typeof(int)) && ps.Any(x => x.ParameterType == typeof(BasePlayer))) return m;
+            }
+            return null;
+        }
+        private void ToggleOven(BasePlayer p, StorageContainer oven)
+        {
+            var on = IsOn(oven);
+            try { Method(oven, on ? "StopCooking" : "StartCooking")?.Invoke(oven, null); } catch { }
+            if (!on && !IsOn(oven)) Reply(p, Cm("It needs fuel to turn on."));
+        }
+        private void Swap(BasePlayer p, StorageContainer locker, int row)
+        {
+            var m = LockerEquip(locker); if (m == null) return;
+            try { m.Invoke(locker, m.GetParameters()[0].ParameterType == typeof(int) ? new object[] { row, p } : new object[] { p, row }); } catch { }
+        }
+        private object OnOvenToggle(StorageContainer oven, BasePlayer by)
+        {   // someone turned it on or off (our button or Rust's): everyone looking at it sees the new state
+            NextTick(() => { foreach (var kv in viewing.ToList()) if (kv.Value == oven) { var q = BasePlayer.FindByID(kv.Key); if (q != null) Draw(q, oven); } });
+            return null;
+        }
+
         // the panel's area minus the holes, as rectangles (screen pixels)
         private static List<float[]> Cut(float x1, float y1, float x2, float y2, List<float[]> holes)
         {
@@ -468,6 +507,8 @@ namespace Oxide.Plugins
             {
                 case "vclose": Hide(p); return;   // /bsa's X
                 case "sort": if (inVirt) SortFake(p); else SortBox(p, box); Draw(p, box); return;
+                case "oven": if (box != null && !inVirt) { ToggleOven(p, box); NextTick(() => Draw(p, box)); } return;
+                case "swap": { int r; if (box != null && !inVirt && a.Length > 1 && int.TryParse(a[1], out r)) Swap(p, box, r); } return;
                 case "mode": modeOf[p.userID] = (ModeOf(p) + (a.Length > 1 && a[1] == "-1" ? 2 : 1)) % 3; Draw(p, box); return;
                 case "set": if (!inVirt && !config.PlayerSettingsIcon) return; if (!settingsOpen.Remove(p.userID)) settingsOpen.Add(p.userID); Pop(p, true); Draw(p, box); return;
                 case "close": if (inVirt) { Hide(p); return; } settingsOpen.Remove(p.userID); Pop(p); Draw(p, box); return;   // /bsa: CLOSE closes the example box too
@@ -730,6 +771,13 @@ namespace Oxide.Plugins
             Arrow(ui, pk, Cui.L(0, 0, 34, 38, 160, 38), -1, "bs mode -1");
             ui.Text(pk, T(Modes[ModeOf(p)]), 13, Cui.L(34, 0, 126, 38, 160, 38), BRIGHT, "MiddleCenter");
             Arrow(ui, pk, Cui.L(126, 0, 160, 38, 160, 38), 1, "bs mode 1");
+            if (shp != null)
+                foreach (var b in shp.Buttons)
+                {   // our own TURN ON / OFF and Swap, in the panel's colours
+                    var r = (float[])b[0]; var cmd = (string)b[1]; Func<float, float, float, float, Dictionary<string, object>> Q = (x1, y1, x2, y2) => P(x1 - PX, y1 - shp.Top, x2 - PX, y2 - shp.Top);
+                    if (cmd == "oven") { var on = IsOn(box); ui.Button(name, on ? AccA(.95f) : GREEN, Q(r[0], r[1], r[2], r[3]), T(on ? "TURN OFF" : "TURN ON"), 18, BRIGHT, "bs oven", grad); }
+                    else ui.Button(name, GREEN, Q(r[0], r[1] + 2, r[2], r[3] - 2), T("SWAP"), 18, BRIGHT, "bs " + cmd, grad);
+                }
             if (isVirt && f != null)
                 for (var i = 0; i < rows * 6; i++)
                 {   // /bsa: no Rust slots here, so the example box's slots and items are drawn
