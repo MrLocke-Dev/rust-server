@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.6")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.7")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -280,7 +280,7 @@ namespace Oxide.Plugins
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
                     s.Bars.Add(new[] { 1252, t + 165, 1812, t + 199 });   // Rust's Swap bar, lined up with the slots above it
-                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 168, 1622, t + 197 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
+                    s.Buttons.Add(new object[] { new[] { 1433f, t + 168, 1622, t + 197 }, "swap " + set });
                 }
                 return s;
             }
@@ -358,9 +358,38 @@ namespace Oxide.Plugins
             if (!on) timer.Once(0.5f, () => { if (p != null && oven != null && !oven.IsDestroyed && !IsOn(oven)) Reply(p, Cm("It needs fuel to turn on.")); });
         }
         private void Swap(BasePlayer p, BaseEntity locker, int row)
-        {
-            var m = LockerEquip(locker); if (m == null) return;
-            try { m.Invoke(locker, m.GetParameters()[0].ParameterType == typeof(int) ? new object[] { row, p } : new object[] { p, row }); } catch { }
+        {   // swap what the player wears and holds with one locker row (Rust's own locker code if we can find it, otherwise the same thing done here)
+            var m = LockerEquip(locker);
+            if (m != null) { try { m.Invoke(locker, m.GetParameters()[0].ParameterType == typeof(int) ? new object[] { row, p } : new object[] { p, row }); return; } catch { } }
+            var inv = Inv(locker); var wear = p?.inventory?.containerWear; var belt = p?.inventory?.containerBelt;
+            if (inv == null || wear == null || belt == null) return;
+            int start = row * 14; bool pack = wear.capacity >= 8;   // newer Rust: the row's second line starts with the backpack slot, then the 6 belt slots
+            var pairs = new List<object[]>();
+            for (var i = 0; i < 7; i++) pairs.Add(new object[] { start + i, wear, i });
+            for (var j = 0; j < 7; j++)
+            {
+                if (pack && j == 0) pairs.Add(new object[] { start + 7, wear, 7 });
+                else if (pack) pairs.Add(new object[] { start + 7 + j, belt, j - 1 });
+                else if (j < belt.capacity) pairs.Add(new object[] { start + 7 + j, belt, j });
+            }
+            Func<ItemContainer, int, Item> at = (c, pos) => c.itemList.FirstOrDefault(x => x != null && x.position == pos);
+            var moves = new List<object[]>();   // item, to container, to slot
+            foreach (var pr in pairs)
+            {
+                int ls = (int)pr[0], ps = (int)pr[2]; var pc = (ItemContainer)pr[1];
+                var li = at(inv, ls); var pi = at(pc, ps);
+                if (li != null) moves.Add(new object[] { li, pc, ps });
+                if (pi != null) moves.Add(new object[] { pi, inv, ls });
+            }
+            foreach (var mv in moves) ((Item)mv[0]).RemoveFromContainer();
+            foreach (var mv in moves)
+            {
+                var it = (Item)mv[0]; var to = (ItemContainer)mv[1];
+                if (it.MoveToContainer(to, (int)mv[2], false) || it.MoveToContainer(to, -1, false)) continue;
+                if (it.MoveToContainer(p.inventory.containerMain, -1, true)) continue;   // never lost: into the player's inventory, or dropped at their feet
+                it.Drop(p.transform.position + Vector3.up, Vector3.zero);
+            }
+            inv.MarkDirty(); wear.MarkDirty(); belt.MarkDirty();
         }
         private object OnOvenToggle(BaseEntity oven, BasePlayer by)
         {   // someone turned it on or off (our button or Rust's): everyone looking at it sees the new state
