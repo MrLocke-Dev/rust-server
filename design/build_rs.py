@@ -418,7 +418,7 @@ def setup_page(n):
     panel(ROOT, SIDE, rect(0, 70, 400, 1080))
     sb = panel(ROOT, FILT, rect(64, 110, 360, 156), "SM.Sort")
     text(sb, "RUSTSERVER.EXE", 16, local(18, 0, 180, 46, 296, 46), "MiddleLeft", TEXT)
-    text(sb, "v0.2.0", 12, local(180, 0, 282, 46, 296, 46), "MiddleRight", MUTED)
+    text(sb, "v0.2.1", 12, local(180, 0, 282, 46, 296, 46), "MiddleRight", MUTED)
     y = 194
     for i, c in enumerate(STEPS):
         on, done = i == n - 1, i < n - 1

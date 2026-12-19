@@ -84,9 +84,8 @@ function addServer() {
   };
 }
 function progressModal(title) {
-  modal(title, 'Starting...', [], { kicker: 'PLEASE WAIT', info: [['PROGRESS', '0%']] });
+  modal(title, 'Starting...', [], { kicker: 'PLEASE WAIT', info: [['PROGRESS', '0%']], cancel: 'Hide' });
   const box = document.querySelector('.mdlbox'), sub = box.querySelector('div[style*="margin-top:10px"]'), val = box.querySelector('div[style*="font:700 19px"]');
-  const foot = box.lastChild; if (foot) foot.style.visibility = 'hidden';
   const bar = document.createElement('div'); bar.style.cssText = `height:8px;background:${rgba(COL.CHK)};margin-top:22px;position:relative`;
   const fill = document.createElement('div'); fill.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:0;background:${accTone(1, .95)};transition:width .3s`; bar.appendChild(fill);
   sub.parentNode.appendChild(bar);
@@ -327,10 +326,11 @@ function gearOf(page, r) {
     const p = r.p, ban = r.status === 'BANNED';
     return modal(r.name, '', [
       { label: 'Copy Steam ID', fn: () => { navigator.clipboard.writeText(p.id); toast('Steam ID copied'); } },
+      { label: 'Copy name', fn: () => { navigator.clipboard.writeText(r.name); toast('Name copied'); } },
       { label: 'Steam profile', fn: () => window.open('https://steamcommunity.com/profiles/' + p.id) },
       { label: p.admin ? 'Remove admin' : 'Make admin', fn: () => confirmDo((p.admin ? 'Remove admin from ' : 'Make ') + r.name + (p.admin ? '?' : ' an admin (ownerid)?'), () => call('playerAction', s.id, p.admin ? 'unadmin' : 'admin', p).then(() => { toast('Done'); render(); })) },
       { label: 'Kick', kind: 'danger', fn: () => modal('Kick ' + r.name, 'They can join again straight away.', [{ label: 'Kick', kind: 'danger', fn: v => call('playerAction', s.id, 'kick', p, v).then(() => { toast(r.name + ' kicked'); render(); }) }], { kicker: 'KICK', input: '', placeholder: 'Reason' }) },
-      { label: ban ? 'Unban' : 'Ban', kind: 'danger', wide: true, fn: () => ban ? confirmDo('Unban ' + r.name + '?', () => call('playerAction', s.id, 'unban', p).then(() => { toast(r.name + ' unbanned'); render(); }))
+      { label: ban ? 'Unban' : 'Ban', kind: 'danger', fn: () => ban ? confirmDo('Unban ' + r.name + '?', () => call('playerAction', s.id, 'unban', p).then(() => { toast(r.name + ' unbanned'); render(); }))
         : modal('Ban ' + r.name, 'Bans their Steam account from ' + s.name + '.', [{ label: 'Ban', kind: 'danger', fn: v => call('playerAction', s.id, 'ban', p, v).then(() => { toast(r.name + ' banned'); render(); }) }], { kicker: 'BAN', input: '', placeholder: 'Reason' }) }],
       { kicker: 'PLAYER ON ' + s.name, grid: true, info: [['STATUS', r.status], ['PING', r.c3], ['CONNECTED', r.c4], ['STEAM ID', p.id]] });
   }
@@ -340,8 +340,8 @@ function gearOf(page, r) {
       { label: r.status === 'DISABLED' ? 'Enable' : 'Disable', fn: () => call('pluginAction', s.id, r.status === 'DISABLED' ? 'enable' : 'disable', f.file).then(() => { toast(r.name + (r.status === 'DISABLED' ? ' enabled' : ' disabled')); render(); }) },
       { label: 'Open config', fn: () => call('pluginAction', s.id, 'config', f.file).catch(() => {}) },
       { label: 'Open folder', fn: () => call('pluginAction', s.id, 'folder', f.file).catch(() => {}) },
-      { label: 'Delete', kind: 'danger', wide: true, fn: () => confirmDo('Move ' + f.file + ' to the Recycle Bin?', () => call('pluginAction', s.id, 'delete', f.file).then(() => { toast(r.name + ' deleted'); render(); })) }];
-    if (r.status === 'ERROR') acts.unshift({ label: 'Show errors in console', wide: true, fn: () => { D.filters.console = new Set(['ERRORS']); go('console'); } });
+      { label: r.status === 'ERROR' ? 'Show errors' : 'Copy file name', fn: () => { if (r.status === 'ERROR') { D.filters.console = new Set(['ERRORS']); go('console'); } else { navigator.clipboard.writeText(f.file); toast('Copied ' + f.file); } } },
+      { label: 'Delete', kind: 'danger', fn: () => confirmDo('Move ' + f.file + ' to the Recycle Bin?', () => call('pluginAction', s.id, 'delete', f.file).then(() => { toast(r.name + ' deleted'); render(); })) }];
     return modal(r.name, 'by ' + (f.author || 'unknown') + '  ·  ' + f.file, acts, { kicker: 'PLUGIN', grid: true, info: [['VERSION', f.version || '-'], ['STATUS', r.status], ['MODIFIED', r.c3], ['SIZE', r.c4]] });
   }
   if (page === 'config') {
@@ -351,14 +351,15 @@ function gearOf(page, r) {
     return modal(r.name, (hints[r.key] ? hints[r.key] + '. ' : '') + 'Default: ' + (r.def || '-') + '. Used next time the server starts.', [{ label: 'Save', kind: 'good', fn: v => call('setConfig', s.id, r.key, v).then(() => { toast(r.name + ' saved'); render(); }) }], { kicker: 'SETTING', input: r.full || '' });
   }
   if (page === 'wipes') {
-    if (r.sched) return modal(r.name, r.c3 + '  ·  ' + s.name, [{ label: 'Wipe now', kind: 'danger', fn: () => gold('wipes', s) }, { label: 'Change', fn: () => side1('wipes', s, new Set()) },
-      { label: 'Turn off', kind: 'danger', wide: true, fn: () => call('setWipe', s.id, { repeat: 'OFF' }).then(() => { toast('Wipe schedule off'); render(); }) }], { kicker: 'SCHEDULED WIPE', grid: true });
+    if (r.sched) return modal(r.name, r.c3 + '  ·  ' + s.name, [{ label: 'Change', fn: () => side1('wipes', s, new Set()) }, { label: 'Backups', fn: () => go('backups') }, { label: 'Wipe now', kind: 'danger', fn: () => gold('wipes', s) },
+      { label: 'Turn off', kind: 'danger', fn: () => call('setWipe', s.id, { repeat: 'OFF' }).then(() => { toast('Wipe schedule off'); render(); }) }], { kicker: 'SCHEDULED WIPE', grid: true });
     return modal(r.name, 'Done ' + r.c3 + '.', [{ label: 'Backups', fn: () => go('backups') }], { kicker: 'PAST WIPE', grid: true, info: [['DATE', r.c3], ['MAP SIZE', r.c4], ['SEED', r.w.seed]] });
   }
   if (page === 'backups') return modal('Backup ' + r.name, r.tags.join('  ·  '), [
-    { label: 'Restore', kind: 'danger', fn: () => confirmDo(`Restore ${s.name} to ${r.name}? ${s.status !== 'STOPPED' ? 'The server is stopped, the backup copied back and the server started again.' : ''}`, () => { progressModal('Restoring ' + s.name); call('restoreBackup', s.id, r.b.name).then(() => { closeModal(); toast(s.name + ' restored'); }).catch(() => closeModal()); }) },
     { label: 'Open folder', fn: () => call('openBackups', s.id) },
-    { label: 'Delete', kind: 'danger', wide: true, fn: () => confirmDo('Delete this backup?', () => call('deleteBackup', s.id, r.b.name).then(() => { toast('Backup deleted'); render(); })) }], { kicker: 'BACKUP', grid: true, info: [['SIZE', r.c3], ['AGE', r.c4], ['TYPE', r.tags[0]]] });
+    { label: 'Copy name', fn: () => { navigator.clipboard.writeText(r.b.name); toast('Copied'); } },
+    { label: 'Restore', kind: 'danger', fn: () => confirmDo(`Restore ${s.name} to ${r.name}? ${s.status !== 'STOPPED' ? 'The server is stopped, the backup copied back and the server started again.' : ''}`, () => { progressModal('Restoring ' + s.name); call('restoreBackup', s.id, r.b.name).then(() => { closeModal(); toast(s.name + ' restored'); }).catch(() => closeModal()); }) },
+    { label: 'Delete', kind: 'danger', fn: () => confirmDo('Delete this backup?', () => call('deleteBackup', s.id, r.b.name).then(() => { toast('Backup deleted'); render(); })) }], { kicker: 'BACKUP', grid: true, info: [['SIZE', r.c3], ['AGE', r.c4], ['TYPE', r.tags[0]]] });
 }
 
 // ---------- settings ----------

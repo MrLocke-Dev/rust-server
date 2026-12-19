@@ -36,7 +36,7 @@ function applyWin() {
   const f = S['settings.window_size'] === undefined ? 1 / 3 : S['settings.window_size'];
   const sc = window.APP ? 1 : setup ? 0.72 : 0.7 + 0.3 * f;   // same default size as the Server Manager (80%)
   if (window.APP && window.api) window.api.size(setup ? 0.72 : 0.7 + 0.3 * f);
-  ui.style.position = 'absolute'; ui.style.inset = '0'; ui.style.transformOrigin = 'center'; ui.style.transform = sc < 0.999 ? `scale(${sc})` : '';
+  ui.style.position = 'absolute'; ui.style.inset = '0'; ui.style.transformOrigin = 'center'; ui.style.transform = sc < 0.999 ? `scale(${sc})` : ''; window.WIN_SCALE = sc; setTimeout(() => window.fontFix && fontFix(), 0);
   ui.style.boxShadow = sc < 0.999 ? '0 30px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.06)' : '';
   ui.style.overflow = 'hidden';
   if (window.APP) { document.documentElement.style.setProperty('--acc', accRGB().join(',')); return; }
@@ -83,12 +83,26 @@ function applyLook(n) {
 }
 const sizeTxt = (el, px) => { el.style.fontSize = px + 'px'; };
 function setPill(p, t, x, pw) {   // pill inside a row/card: width from its text, like the plugin
-  const w = 14 + t.length * 7; p.style.left = (x / pw * 100) + '%'; p.style.width = (w / pw * 100) + '%'; dtx(p)[0].textContent = t; return x + w + 6;
+  const w = Math.round(14 + t.length * 7 * (window._k || 1)); p.style.left = (x / pw * 100) + '%'; p.style.width = (w / pw * 100) + '%'; dtx(p)[0].textContent = t; return x + w + 6;
 }
 function topRunning(n) {
   const t = n['@SM.Running']; if (!t) return;
   t.innerHTML = `<span style="font-size:12px;margin-right:4px"><span style="color:#f2f2f2">RUNNING</span></span>  ${SV.filter(s => s.run).length} / ${SV.length}`;
 }
+
+// ---------- text size: the window is smaller than 1920x1080, so text is drawn bigger to stay readable (same as the Server Manager in game) ----------
+function textK() { let s = window.WIN_SCALE || 1; if (window.APP) { const m = (document.getElementById('stage').style.transform || '').match(/scale\(([\d.]+)\)/); s = m ? +m[1] : 1; } return Math.min(1.25, Math.max(1, 1 / s)); }
+function fontFix() {
+  const k = textK(); window._k = k;
+  document.querySelectorAll('#ui .tx').forEach(t => { if (!t.dataset.fs) t.dataset.fs = parseFloat(t.style.fontSize) || parseFloat(getComputedStyle(t).fontSize); t.style.fontSize = (t.dataset.fs * k) + 'px'; });
+  // never let the bigger text spill out of its box: step it back down until it fits (never below its normal size)
+  document.querySelectorAll('#ui .tx').forEach(t => { if (!t.offsetParent || k <= 1) return; let f = t.dataset.fs * k;
+    while (f > t.dataset.fs && (t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 2)) { f -= 1; t.style.fontSize = f + 'px'; } });
+  document.querySelectorAll('#ui input').forEach(i => { if (!i.dataset.fs) i.dataset.fs = parseFloat(i.style.fontSize) || 16; i.style.fontSize = (i.dataset.fs * k) + 'px'; });
+  document.querySelectorAll('.mdlbox').forEach(b => b.style.zoom = k);   // pop-ups: same share of the window as the plugins' pop-ups in game
+}
+new MutationObserver(() => { if (fontFix.q) return; fontFix.q = requestAnimationFrame(() => { fontFix.q = 0; fontFix(); }); }).observe(document.getElementById('ui'), { childList: true, subtree: true });
+addEventListener('resize', () => setTimeout(fontFix, 50));
 
 // ---------- server tabs (sub bar) ----------
 function subInit(n) {
@@ -126,7 +140,7 @@ function addServer() {
     { label: 'FRAMEWORK', values: ['OXIDE (UMOD)', 'CARBON', 'VANILLA'] }] });
 }
 function progressModal(title, steps, done) {
-  modal(title, steps[0] + '...', [], { kicker: 'PLEASE WAIT', info: [['PROGRESS', '0%'], ['STEP', '1 / ' + steps.length]] });
+  modal(title, steps[0] + '...', [], { kicker: 'PLEASE WAIT', info: [['PROGRESS', '0%'], ['STEP', '1 / ' + steps.length]], cancel: 'Hide' });
   const box = document.querySelector('.mdlbox'), sub = box.querySelector('div[style*="margin-top:10px"]'), vals = box.querySelectorAll('div[style*="font:700 19px"]');
   const bar = document.createElement('div'); bar.style.cssText = `height:8px;background:${rgba(COL.CHK)};margin-top:22px;position:relative`;
   const fill = document.createElement('div'); fill.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:0;background:${accTone(1, .95)};transition:width .3s`; bar.appendChild(fill);
@@ -341,6 +355,8 @@ function gearOf(page, r) {
     const P = META.players.rows[r.i];
     return modal(r.name, '', [
       { label: 'Copy Steam ID', fn: () => { navigator.clipboard && navigator.clipboard.writeText('7656119800000000' + (r.i + 1)).catch(() => {}); toast('Steam ID copied'); } },
+      { label: 'Copy name', fn: () => toast('Name copied') },
+      { label: 'Steam profile', fn: () => toast('Opens their Steam profile') },
             { label: 'Make admin', fn: () => confirmDo('Make ' + r.name + ' an admin (ownerid)?', () => toast(r.name + ' is now an admin')) },
       { label: 'Kick', kind: 'danger', fn: () => confirmDo('Kick ' + r.name + '?', () => { D.extra.push([now(), '> kick "' + r.name + '"', 'RCON']); toast(r.name + ' kicked'); }) },
       { label: r.status === 'BANNED' ? 'Unban' : 'Ban', kind: 'danger', fn: () => confirmDo((r.status === 'BANNED' ? 'Unban ' : 'Ban ') + r.name + '?', () => { set('status', r.status === 'BANNED' ? 'ONLINE' : 'BANNED'); toast(r.name + (r.status === 'BANNED' ? ' unbanned' : ' banned')); }) }],
@@ -350,9 +366,9 @@ function gearOf(page, r) {
     const acts = [{ label: 'Reload', fn: () => toast('Reloaded ' + r.name) },
       { label: r.status === 'DISABLED' ? 'Enable' : 'Disable', fn: () => { set('status', r.status === 'DISABLED' ? 'ENABLED' : 'DISABLED'); toast(r.name + (r.status === 'DISABLED' ? ' enabled' : ' disabled')); } },
       { label: 'Open config', fn: () => toast('Opens ' + r.name.replace(/ /g, '') + '.json in Notepad') },
-      { label: 'Open folder', fn: () => toast('Opens the plugins folder') }];
-    if (r.status === 'ERROR') acts.unshift({ label: 'Show error', wide: true, fn: () => modal(r.name, 'NullReferenceException in OldKits.OnPlayerRespawned\nat line 212. The plugin may be out of date for this Rust build.', [], { kicker: 'ERROR' }) });
-    acts.push({ label: 'Delete', kind: 'danger', fn: () => confirmDo('Delete ' + r.name + ' from ' + s.name + '?', () => toast(r.name + ' deleted')) });
+      { label: 'Open folder', fn: () => toast('Opens the plugins folder') },
+      { label: r.status === 'ERROR' ? 'Show errors' : 'Copy file name', fn: () => { if (r.status === 'ERROR') { D.filters.console = new Set(['ERRORS']); go('console'); } else toast('Copied ' + r.name.replace(/ /g, '') + '.cs'); } },
+      { label: 'Delete', kind: 'danger', fn: () => confirmDo('Move ' + r.name.replace(/ /g, '') + '.cs to the Recycle Bin?', () => toast(r.name + ' deleted')) }];
     return modal(r.name, 'by ' + r.tags[1], acts, { kicker: 'PLUGIN', grid: true, info: [['VERSION', r.tags[0]], ['STATUS', r.status], ['MODIFIED', r.c3], ['SIZE', r.c4]] });
   }
   if (page === 'config') {
@@ -361,14 +377,15 @@ function gearOf(page, r) {
       (D.config || (D.config = {}))[r.i] = { c3: sh, full: v, status: v === r.c4 ? 'DEFAULT' : 'CHANGED' }; render(); toast(r.name + ' saved'); } }], { kicker: 'SERVER.CFG', input: full });
   }
   if (page === 'wipes') {
-    if (r.status === 'SCHEDULED') return modal(r.name, r.c3 + '  ·  map size ' + r.c4, [{ label: 'Run now', kind: 'danger', fn: () => gold('wipes') },
-      { label: 'Change time', fn: () => modal('Change time', r.name, [{ label: 'Save', kind: 'good', fn: v => { set('c3', v.DAY + ' ' + v.TIME); toast('Moved to ' + v.DAY + ' ' + v.TIME); } }], { kicker: 'WIPE', cycles: [{ label: 'DAY', values: ['THU', 'FRI', 'SAT', 'SUN'] }, { label: 'TIME', values: ['19:00', '18:00', '20:00', '14:00'] }] }) },
-      { label: 'Cancel wipe', kind: 'danger', fn: () => { set('status', 'CANCELLED'); toast('Wipe cancelled'); } }], { kicker: 'SCHEDULED WIPE', grid: true });
+    if (r.status === 'SCHEDULED') return modal(r.name, r.c3 + '  ·  map size ' + r.c4, [{ label: 'Change', fn: () => modal('Change time', r.name, [{ label: 'Save', kind: 'good', fn: v => { set('c3', v.DAY + ' ' + v.TIME); toast('Moved to ' + v.DAY + ' ' + v.TIME); } }], { kicker: 'WIPE', cycles: [{ label: 'DAY', values: ['THU', 'FRI', 'SAT', 'SUN'] }, { label: 'TIME', values: ['19:00', '18:00', '20:00', '14:00'] }] }) },
+      { label: 'Backups', fn: () => go('backups') }, { label: 'Wipe now', kind: 'danger', fn: () => gold('wipes') },
+      { label: 'Turn off', kind: 'danger', fn: () => { set('status', 'CANCELLED'); toast('Wipe schedule off'); } }], { kicker: 'SCHEDULED WIPE', grid: true });
     return modal(r.name, 'Done ' + r.c3 + '. A backup was made just before.', [{ label: 'View log', fn: () => go('console') }, { label: 'Restore backup', kind: 'danger', fn: () => go('backups') }], { kicker: 'PAST WIPE', grid: true, info: [['DATE', r.c3], ['MAP SIZE', r.c4], ['SEED', (r.tags[1] || '').replace('SEED ', '')]] });
   }
   if (page === 'backups') return modal('Backup ' + r.name, r.tags.join('  ·  '), [
-    { label: 'Restore', kind: 'danger', fn: () => confirmDo(`Restore ${s.name} to ${r.name}? The server is stopped, the backup copied back and the server started again.`, () => progressModal('Restoring', ['Stopping server', 'Copying files back', 'Starting server'], () => toast(s.name + ' restored to ' + r.name))) },
     { label: 'Open folder', fn: () => toast('Opens the backup in File Explorer') },
+    { label: 'Copy name', fn: () => toast('Copied') },
+    { label: 'Restore', kind: 'danger', fn: () => confirmDo(`Restore ${s.name} to ${r.name}? The server is stopped, the backup copied back and the server started again.`, () => progressModal('Restoring', ['Stopping server', 'Copying files back', 'Starting server'], () => toast(s.name + ' restored to ' + r.name))) },
     { label: 'Delete', kind: 'danger', fn: () => confirmDo('Delete this backup?', () => toast('Backup deleted')) }], { kicker: 'BACKUP', grid: true, info: [['SIZE', r.c3], ['AGE', r.c4], ['TYPE', r.tags[0]]] });
 }
 
@@ -448,12 +465,12 @@ function demo(n) {
     { label: 'Stop servers and close', kind: 'danger', fn: () => confirmDo('Save and stop every server, then close the app?', () => { SV.forEach(s => { s.run = false; s.pl = 0; }); go('home'); toast('All servers stopped'); }) }], { kicker: 'CLOSE' }); });
   const help = btnText(n, '?');
   if (help) help.onclick = () => modal('Rust Server', 'by BᴏᴛᴛʟᴇOꜰLᴇᴀɴ. Runs Rust dedicated servers on this PC. The server tabs under the top bar pick which server a page shows.', [], { kicker: 'HELP', scroll: true, sections: [
-    ['HOME', 'Start or stop the picked server, auto restart, updates and wipes. MY SERVERS (bottom left) switches server.'],
-    ['CONSOLE', 'The live server output. Type commands at the bottom, they are sent over RCON.'],
-    ['PLAYERS', 'Who is on. Use the gear to message, mute, add to a group, kick or ban (all through RCON).'],
-    ['PLUGINS', 'Oxide or Carbon plugins on this server: update, reload, enable, disable, open config.'],
-    ['CONFIG', 'Everything in server.cfg. Changes are used after the next restart.'],
-    ['WIPES & BACKUPS', 'Schedule map or full wipes, and make or restore backups.'],
-    ['SETTINGS', 'The green gear (top right): theme colour, updates, restarts, backups and notifications.']] });
+    ['HOME', 'Start or stop the picked server. With UPDATE ON START it is updated with SteamCMD first, every time. MY SERVERS (bottom left) switches server.'],
+    ['CONSOLE', 'The live server output. Type commands at the bottom; they are sent over RCON (local only).'],
+    ['PLAYERS', 'Who is on. Use the gear to kick, ban or make someone an admin.'],
+    ['PLUGINS', 'Oxide or Carbon plugins: add .cs files, reload, enable, disable, open config.'],
+    ['CONFIG', 'Server settings passed to the server when it starts. Changes are used after a restart.'],
+    ['WIPES & BACKUPS', 'Wipe now or on a schedule. Backups are copies of the save folder (and plugins).'],
+    ['SETTINGS', 'The green gear (top right): theme colour, window size, updates, restarts, backups and notifications.']] });
 }
 render(); hudSync();
