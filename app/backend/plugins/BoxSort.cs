@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.4")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.5")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -286,7 +286,8 @@ namespace Oxide.Plugins
 
         // screens that aren't the 6-wide grid (fires and furnaces, the composter, the locker): the panel covers the whole screen and draws its
         // labels again on top; only Rust's slots and buttons show through (so items drag and TURN ON / Swap work as normal). Measured from Rust at 1080p.
-        private class Shape { public float Top, Bottom; public readonly List<float[]> Holes = new List<float[]>(), Lines = new List<float[]>(), Bars = new List<float[]>(); public readonly List<object[]> Labels = new List<object[]>(), Buttons = new List<object[]>(); public readonly List<float[]> Cards = new List<float[]>(); }
+        private class Shape { public bool NoSort; /* one-slot screens (lanterns): no SORT or sort-by */
+ public float Top, Bottom; public readonly List<float[]> Holes = new List<float[]>(), Lines = new List<float[]>(), Bars = new List<float[]>(); public readonly List<object[]> Labels = new List<object[]>(), Buttons = new List<object[]>(); public readonly List<float[]> Cards = new List<float[]>(); }
         private static void SlotRow(Shape s, int n, float top, out float c1, out float c2)
         {   // up to 5 slots, centred like Rust's (87 wide, 93 apart)
             float w = n * 93 - 6, x = 1533.5f - w / 2; c1 = x + 43.5f; c2 = x + w - 43.5f;
@@ -353,6 +354,7 @@ namespace Oxide.Plugins
                 s.Top = 820 - BARH; s.Bottom = 925;   // our top bar sits over Rust's LOOT title and "Loot" bar
                 int n = Math.Max(1, Math.Min(Inv(e).capacity, OvenSlots(e, "fuelSlots") > 0 ? OvenSlots(e, "fuelSlots") : 1)); float w = 84 * n + 6 * (n - 1), x0 = 1534 - w / 2;
                 for (var i = 0; i < n; i++) s.Holes.Add(new[] { x0 + 90 * i, 830, x0 + 90 * i + 84, 914 });
+                s.NoSort = n <= 1;
                 return s;
             }
             if (IsA(e, OvenType))
@@ -932,14 +934,17 @@ namespace Oxide.Plugins
             }
             List<Fake> f = null; if (isVirt) fakes.TryGetValue(p.userID, out f);
             var any = isVirt ? f != null && f.Any(x => x != null) : Inv(box) != null && Inv(box).itemList.Count > 0;
-            float sx2 = PW - 58 - gx, sx1 = sx2 - 92;
-            if (any) ui.Button(name, GREEN, P(sx1, 9 + TY, sx2, 47 + TY), T("SORT"), 18, BRIGHT, "bs sort", grad);
-            else { ui.Box(name, GREY, P(sx1, 9 + TY, sx2, 47 + TY)); ui.Text(name, T("SORT"), 18, P(sx1, 9 + TY, sx2, 47 + TY), MUTED, "MiddleCenter"); }   // empty box: nothing to sort
-            float px2 = sx1 - 6, px1 = px2 - 160;   // ‹ sort mode › (wide enough for the longest translation)
-            var pk = ui.Box(name, GREY, P(px1, 9 + TY, px2, 47 + TY));
-            Arrow(ui, pk, Cui.L(0, 0, 34, 38, 160, 38), -1, "bs mode -1");
-            ui.Text(pk, T(Modes[ModeOf(p)]), 13, Cui.L(34, 0, 126, 38, 160, 38), BRIGHT, "MiddleCenter");
-            Arrow(ui, pk, Cui.L(126, 0, 160, 38, 160, 38), 1, "bs mode 1");
+            if (shp == null || !shp.NoSort)
+            {
+                float sx2 = PW - 58 - gx, sx1 = sx2 - 92;
+                if (any) ui.Button(name, GREEN, P(sx1, 9 + TY, sx2, 47 + TY), T("SORT"), 18, BRIGHT, "bs sort", grad);
+                else { ui.Box(name, GREY, P(sx1, 9 + TY, sx2, 47 + TY)); ui.Text(name, T("SORT"), 18, P(sx1, 9 + TY, sx2, 47 + TY), MUTED, "MiddleCenter"); }   // empty box: nothing to sort
+                float px2 = sx1 - 6, px1 = px2 - 160;   // ‹ sort mode › (wide enough for the longest translation)
+                var pk = ui.Box(name, GREY, P(px1, 9 + TY, px2, 47 + TY));
+                Arrow(ui, pk, Cui.L(0, 0, 34, 38, 160, 38), -1, "bs mode -1");
+                ui.Text(pk, T(Modes[ModeOf(p)]), 13, Cui.L(34, 0, 126, 38, 160, 38), BRIGHT, "MiddleCenter");
+                Arrow(ui, pk, Cui.L(126, 0, 160, 38, 160, 38), 1, "bs mode 1");
+            }
             if (shp != null)
                 foreach (var b in shp.Buttons)
                 {   // our own TURN ON / OFF and Swap, in the panel's colours
