@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.1")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.2")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -335,8 +335,7 @@ namespace Oxide.Plugins
             }
             if (IsLight(e))
             {   // Rust's screen: LOOT title, a "Loot" bar 1249-1819 x 788-820, then the fuel slot(s) centred below at 830-914 (84 wide)
-                s.Top = 788 - BARH; s.Bottom = 925;
-                s.Bars.Add(new[] { 1247f, 788, 1821, 820 }); s.Labels.Add(new object[] { "Loot", 1263f, 788f, 1500f, 820f, 16, "MiddleLeft" });
+                s.Top = 820 - BARH; s.Bottom = 925;   // our top bar sits over Rust's LOOT title and "Loot" bar
                 int n = Math.Max(1, Inv(e).capacity); float w = 84 * n + 6 * (n - 1), x0 = 1534 - w / 2;
                 for (var i = 0; i < n; i++) s.Holes.Add(new[] { x0 + 90 * i, 830, x0 + 90 * i + 84, 914 });
                 return s;
