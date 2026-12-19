@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.1")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.2")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -137,31 +137,45 @@ namespace Oxide.Plugins
         #region Boxes and sorting
 
         // the boxes that get the panel: player-placed ones with Rust's plain 6-wide loot grid (never loot crates; the locker has its own screen)
-        // every storage box in the game that opens Rust's normal 6-wide loot grid gets the panel.
-        // Not: ovens / furnaces / campfires (fuel slots), the tool cupboard (Auto Upgrade's panel), lockers (their own outfit screen),
-        // shops, recyclers, crafting benches, loot crates, turrets and fuel tanks.
-        private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX", "VEHICLE STORAGE", "OTHER STORAGE" };
+        // every storage box in the game gets the panel. Boxes with Rust's normal 6-wide grid get the full panel round their slots;
+        // the composter, small refinery and locker have their own screens, so they get the bar on top of their screen instead.
+        // Not: furnaces / ovens / campfires, the tool cupboard (Auto Upgrade's panel), shops, recyclers, benches, loot crates, turrets and fuel tanks.
+        private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX",
+            "VENDING MACHINE", "LOCKER", "COMPOSTER", "SMALL REFINERY", "VEHICLE STORAGE", "OTHER STORAGE" };
         private static readonly Dictionary<string, string> BoxOf = new Dictionary<string, string>
         {
             ["box.wooden.large"] = "LARGE WOODEN BOX", ["woodbox_deployed"] = "SMALL WOODEN BOX",
             ["storage_barrel_b"] = "STORAGE BARREL", ["storage_barrel_c"] = "STORAGE BARREL",
             ["coffinstorage"] = "COFFIN", ["fridge.deployed"] = "FRIDGE", ["small_stash_deployed"] = "SMALL STASH",
-            ["dropbox.deployed"] = "DROP BOX", ["mailbox.deployed"] = "MAILBOX",
+            ["dropbox.deployed"] = "DROP BOX", ["mailbox.deployed"] = "MAILBOX", ["vendingmachine.deployed"] = "VENDING MACHINE",
+            ["locker.deployed"] = "LOCKER", ["composter"] = "COMPOSTER", ["refinery_small_deployed"] = "SMALL REFINERY",
         };
+        // screens that aren't the 6-wide grid: where the top of the bar goes (it covers the screen's title, like the full panel covers "LOOT")
+        private static readonly Dictionary<string, float> BarTop = new Dictionary<string, float> { ["LOCKER"] = 220, ["COMPOSTER"] = 438, ["SMALL REFINERY"] = 278 };
         private static readonly Dictionary<string, string> BoxTitle = new Dictionary<string, string>
         { ["LARGE WOODEN BOX"] = "Large Wooden Box", ["SMALL WOODEN BOX"] = "Small Wooden Box", ["STORAGE BARREL"] = "Storage Barrel", ["COFFIN"] = "Coffin", ["FRIDGE"] = "Fridge",
-          ["SMALL STASH"] = "Small Stash", ["DROP BOX"] = "Drop Box", ["MAILBOX"] = "Mailbox" };
+          ["SMALL STASH"] = "Small Stash", ["DROP BOX"] = "Drop Box", ["MAILBOX"] = "Mailbox", ["VENDING MACHINE"] = "Vending Machine Storage", ["LOCKER"] = "Locker",
+          ["COMPOSTER"] = "Composter", ["SMALL REFINERY"] = "Small Refinery" };
         private static readonly HashSet<string> NotStorage = new HashSet<string>
-        { "BaseOven", "BuildingPrivlidge", "Locker", "VendingMachine", "NPCVendingMachine", "ShopFront", "Recycler", "ResearchTable", "RepairBench", "MixingTable",
-          "Workbench", "LootContainer", "DroppedItemContainer", "LiquidContainer", "Composter", "PlanterBox", "FlameTurret", "GunTrap", "SlotMachine",
+        { "BaseOven", "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "Recycler", "ResearchTable", "RepairBench", "MixingTable",
+          "Workbench", "LootContainer", "DroppedItemContainer", "LiquidContainer", "PlanterBox", "FlameTurret", "GunTrap", "SlotMachine",
           "BigWheelBettingTerminal", "CardTable", "Hopper", "FuelGenerator", "IndustrialCrafter", "HitchTrough" };
         private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
         private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
+        private static string WhyNot(StorageContainer e)
+        {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
+            if (e == null || e.IsDestroyed || e.inventory == null) return "no inventory";
+            var pf = e.ShortPrefabName ?? "";
+            if (BoxOf.ContainsKey(pf)) return null;
+            if (e.inventory.capacity < 2) return "only " + e.inventory.capacity + " slot";
+            for (var t = e.GetType(); t != null; t = t.BaseType) if (NotStorage.Contains(t.Name)) return "it is a " + t.Name;
+            if (pf.Contains("fuel") || pf.Contains("ammo")) return "fuel / ammo slot";
+            return null;
+        }
         private static string RawKind(StorageContainer e)
         {
-            if (e == null || e.IsDestroyed || e.inventory == null || e.inventory.capacity < 4 || IsA(e, NotStorage)) return null;
-            var pf = e.ShortPrefabName ?? ""; if (pf.Contains("fuel") || pf.Contains("ammo")) return null;
-            string k; if (BoxOf.TryGetValue(pf, out k)) return k;
+            if (WhyNot(e) != null) return null;
+            string k; if (BoxOf.TryGetValue(e.ShortPrefabName ?? "", out k)) return k;
             for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
             return "OTHER STORAGE";
         }
@@ -170,10 +184,23 @@ namespace Oxide.Plugins
             var k = RawKind(e); if (k == null) return null;
             bool on; return config.Boxes.TryGetValue(k, out on) && on ? k : null;
         }
-        // the panel's title: the box's own name ("Storage Barrel"), or a tidy version of its prefab name for the rest
+        private bool BarOnly(StorageContainer e) { var k = KindOf(e); return k != null && BarTop.ContainsKey(k); }
+        // the panel's title: the box's own name, as Rust shows it ("Industrial Storage Vertical Barrel")
+        private static Dictionary<string, string> deployName;
         private static string TitleOf(StorageContainer e)
         {
-            string k = RawKind(e), t; if (k != null && BoxTitle.TryGetValue(k, out t)) return t;
+            string k = RawKind(e), t; if (k != null && k != "OTHER STORAGE" && k != "VEHICLE STORAGE" && BoxTitle.TryGetValue(k, out t)) return t;
+            if (deployName == null)
+            {
+                deployName = new Dictionary<string, string>();
+                foreach (var d in ItemManager.itemList)
+                {
+                    var dep = d?.GetComponent<ItemModDeploy>(); var path = dep?.entityPrefab?.resourcePath;
+                    if (!string.IsNullOrEmpty(path) && !deployName.ContainsKey(path)) deployName[path] = d.displayName?.english ?? d.shortname;
+                }
+            }
+            if (e != null && e.PrefabName != null && deployName.TryGetValue(e.PrefabName, out t)) return t;
+            if (k != null && BoxTitle.TryGetValue(k, out t)) return t;
             var n = (e?.ShortPrefabName ?? "storage").Replace(".deployed", "").Replace("_deployed", "").Replace('_', ' ').Replace('.', ' ').Trim();
             return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(n.ToLowerInvariant());
         }
@@ -198,6 +225,7 @@ namespace Oxide.Plugins
         {
             var c = box?.inventory; if (c == null) return;
             var mode = ModeOf(p); var merged = 0;
+            var ownSlots = BarOnly(box);   // locker / composter / refinery: Rust puts each item in a slot that takes it (fuel in the fuel slot and so on)
             var items = c.itemList.Where(i => i != null).OrderBy(i => i.position).ToList();
             if (items.Count == 0) { Reply(p, Cm("This box is empty.")); return; }
             if (config.MergeStacks)
@@ -218,7 +246,7 @@ namespace Oxide.Plugins
             for (var i = 0; i < left.Count; i++)
             {   // back in, in order (anything that won't go back in its slot goes in any free one; it never disappears)
                 var it = left[i];
-                if (it.MoveToContainer(c, i, false) || it.MoveToContainer(c, -1, false)) continue;
+                if ((!ownSlots && it.MoveToContainer(c, i, false)) || it.MoveToContainer(c, -1, false)) continue;
                 it.Drop(box.transform.position + Vector3.up * 1.2f, Vector3.zero);
             }
             c.MarkDirty(); ItemManager.DoRemoves();
@@ -299,11 +327,18 @@ namespace Oxide.Plugins
             settingsOpen.Add(p.userID);
             Show(p, null); Pop(p, true);
         }
+        private readonly HashSet<string> reported = new HashSet<string>();
         private void OnLootEntity(BasePlayer p, BaseEntity e)
         {
             var box = e as StorageContainer; if (p == null || box == null) return;
             if (IsVirt(p)) Hide(p);   // a real box opened: the normal panel instead
-            if (KindOf(box) == null || !CanUse(p)) return;
+            if (KindOf(box) == null)
+            {   // admins: say once in the server console why a box has no panel, so it's easy to report
+                var why = WhyNot(box) ?? "turned off in /bsa"; var key = (box.ShortPrefabName ?? "?") + why;
+                if (IsAdmin(p) && reported.Add(key)) Puts($"No panel on '{box.ShortPrefabName}' ({box.GetType().Name}): {why}");
+                return;
+            }
+            if (!CanUse(p)) return;
             viewing[p.userID] = box; NextTick(() => { StorageContainer b; if (p != null && viewing.TryGetValue(p.userID, out b) && b == box) Show(p, box); });
         }
         private void OnLootEntityEnd(BasePlayer p, BaseCombatEntity e) { if (p != null && viewing.ContainsKey(p.userID)) Hide(p); }
@@ -528,8 +563,8 @@ namespace Oxide.Plugins
         {
             Use(p);
             CuiHelper.DestroyUi(p, UiBg); CuiHelper.DestroyUi(p, UiUnder);
-            var isVirt = IsVirt(p); var rows = isVirt ? 8 : Rows(box);
-            float PY = PanelTop(rows), PH = PanelH(rows), Y0 = SlotTop(rows) - PY, X0 = SX - PX, x1 = X0 + 6 * S + 5 * SG, y1 = Y0 + rows * S + (rows - 1) * SG;
+            var isVirt = IsVirt(p); var rows = isVirt ? 8 : Rows(box); var bar = !isVirt && BarOnly(box);
+            float PY = bar ? BarTop[KindOf(box)] : PanelTop(rows), PH = bar ? BARH : PanelH(rows), Y0 = SlotTop(rows) - PY, X0 = SX - PX, x1 = X0 + 6 * S + 5 * SG, y1 = Y0 + rows * S + (rows - 1) * SG;
             Func<float, float, float, float, Dictionary<string, object>> P = (a, b, c, d) => Cui.L(a, b, c, d, PW, PH);
             var ui = new Cui("BS.s") { Fade = FadeIn };
             if (isVirt) ui.Add("Overlay", UiBg, Cui.Screen(PX, PY, PX + PW, PY + PH), new Dictionary<string, object> { ["type"] = "NeedsCursor" });   // /bsa: no loot screen, so it brings the mouse itself
@@ -540,9 +575,11 @@ namespace Oxide.Plugins
                 const int seg = 8;
                 for (var i = 0; i < seg; i++) { float s1 = b + (d - b) * i / seg, s2 = b + (d - b) * (i + 1) / seg; ui.Box(UiBg, GradAt((s1 + s2) / 2 / PH), P(a, s1, c, s2 + (i < seg - 1 ? 0.5f : 0))); }
             };
+            if (!bar) {
             piece(0, BARH, PW, Y0); piece(0, Y0, X0, y1); piece(x1, Y0, PW, y1); piece(0, y1, PW, PH);
             for (var i = 1; i < 6; i++) piece(X0 + i * (S + SG) - SG, Y0, X0 + i * (S + SG), y1);
             for (var j = 1; j < rows; j++) ui.Box(UiBg, GradAt((Y0 + j * (S + SG)) / PH), P(X0, Y0 + j * (S + SG) - SG, x1, Y0 + j * (S + SG)));
+            }
             // top bar: logo tile with the theme glow, title and the box's name
             TopGrad(ui, UiBg, (a, b) => P(0, a, PW, b), 0, BARH); ui.Box(UiBg, "1 1 1 0.06", P(0, BARH - 1, PW, BARH));
             ui.Box(UiBg, AccA(.25f), P(0, 0, 58, BARH));
@@ -553,7 +590,7 @@ namespace Oxide.Plugins
             string title = isVirt ? "Large Wooden Box" : TitleOf(box);
             ui.Text(UiBg, title ?? "", 14, P(70, 30 + TY, tx2, 50 + TY), BRIGHT, "MiddleLeft", false);
             // behind the whole panel, in Rust's "Under" layer (below the loot screen, so dragging works): gives the slots an even dark background
-            if (!isVirt) { ui.Add("Under", UiUnder, Cui.Screen(PX, PY, PX + PW, PY + PH)); ui.Box(UiUnder, SlotUnder, Cui.L(0, 0, 1, 1, 1, 1)); }
+            if (!isVirt && !bar) { ui.Add("Under", UiUnder, Cui.Screen(PX, PY, PX + PW, PY + PH)); ui.Box(UiUnder, SlotUnder, Cui.L(0, 0, 1, 1, 1, 1)); }
             Draw(p, box, ui);   // the buttons go in the same message, so everything appears together
             CuiHelper.AddUi(p, ui.Json());
         }
@@ -566,7 +603,7 @@ namespace Oxide.Plugins
             Use(p); int g0; gen.TryGetValue(p.userID, out g0); var old = "BS.D" + g0; var name = "BS.D" + (g0 + 1); gen[p.userID] = g0 + 1;
             var ui = into ?? new Cui(name); if (into != null) ui.Prefix(name);
             ui.Add(UiBg, name, Cui.L(0, 0, 1, 1, 1, 1));
-            var rows = isVirt ? 8 : Rows(box); float PH = PanelH(rows), Y0 = SlotTop(rows) - PanelTop(rows), X0 = SX - PX;
+            var rows = isVirt ? 8 : Rows(box); float PH = !isVirt && BarOnly(box) ? BARH : PanelH(rows), Y0 = SlotTop(rows) - PanelTop(rows), X0 = SX - PX;
             Func<float, float, float, float, Dictionary<string, object>> P = (a, b, c, d) => Cui.L(a, b, c, d, PW, PH);
             var grad = Img("grad_btn"); var gear = isVirt || config.PlayerSettingsIcon; var open = gear && settingsOpen.Contains(p.userID);
             float gx = isVirt ? 44 : 0;
