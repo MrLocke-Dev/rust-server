@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.4.1")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.4.2")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -860,7 +860,7 @@ namespace Oxide.Plugins
         private static int Slots(BaseEntity box)
         {
             var c = Inv(box)?.capacity ?? 0;
-            if (IsA(box, LootType)) { var f = Field(box, "inventorySlots"); if (f is int && (int)f > c) c = (int)f; }
+            if (IsA(box, LootType)) { var f = Field(box, "inventorySlots"); if (f is int && (int)f > c) c = (int)f; if (c < 12) c = 12; }   // Rust's loot screen is never less than 2 rows
             return c;
         }
         private static float SlotTop(int rows) => 919 - 93 * rows;
