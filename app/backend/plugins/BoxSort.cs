@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.9")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.0")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -792,7 +792,7 @@ namespace Oxide.Plugins
                     float a1 = Mathf.Max(0, r[0] - PX - 1), b1 = Mathf.Max(BARH - 1, r[1] - PY - 1), a2 = Mathf.Min(PW, r[2] - PX + 1), b2 = Mathf.Min(PH, r[3] - PY + 1);
                     if (b2 - b1 > 40) piece(a1, b1, a2, b2); else ui.Box(UiBg, GradAt(((b1 + b2) / 2) / PH), P(a1, b1, a2, b2));
                 }
-                foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, "1 1 1 0.07", P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
+                foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, ROW, P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
                 foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
             }
