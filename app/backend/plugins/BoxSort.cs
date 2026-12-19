@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.7")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.8")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -90,6 +90,9 @@ namespace Oxide.Plugins
             ["SORT"] = new[] { "SORTIEREN", "TRIER", "ORDENAR", "СОРТ." },
             ["TURN ON"] = new[] { "EINSCHALTEN", "ALLUMER", "ENCENDER", "ВКЛЮЧИТЬ" },
             ["TURN OFF"] = new[] { "AUSSCHALTEN", "ÉTEINDRE", "APAGAR", "ВЫКЛЮЧИТЬ" },
+            ["SUBMIT"] = new[] { "ABSENDEN", "ENVOYER", "ENVIAR", "ОТПРАВИТЬ" },
+            ["DEPOSIT"] = new[] { "EINWURF", "DÉPÔT", "DEPÓSITO", "ВЛОЖИТЬ" },
+            ["Press SUBMIT to send what's in the slots. You can't undo this."] = new[] { "ABSENDEN schickt den Inhalt ab. Das lässt sich nicht rückgängig machen.", "ENVOYER envoie le contenu. Impossible d'annuler.", "ENVIAR manda el contenido. No se puede deshacer.", "ОТПРАВИТЬ отправит содержимое. Отменить нельзя." },
             ["SWAP"] = new[] { "TAUSCHEN", "ÉCHANGER", "CAMBIAR", "СМЕНИТЬ" },
             ["FUEL"] = new[] { "BRENNSTOFF", "COMBUSTIBLE", "COMBUSTIBLE", "ТОПЛИВО" },
             ["INPUT"] = new[] { "EINGABE", "ENTRÉE", "ENTRADA", "ВХОД" },
@@ -175,7 +178,6 @@ namespace Oxide.Plugins
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
             if (e == null || e.IsDestroyed || e.inventory == null) return "no inventory";
             var pf = e.ShortPrefabName ?? "";
-            if (pf == "dropbox.deployed") return "drop box: its screen has a Submit button, the panel isn't lined up for it yet";
             if (BoxOf.ContainsKey(pf)) return null;
             if (e.inventory.capacity < 2) return "only " + e.inventory.capacity + " slot";
             for (var t = e.GetType(); t != null; t = t.BaseType) if (NotStorage.Contains(t.Name)) return "it is a " + t.Name;
@@ -197,16 +199,31 @@ namespace Oxide.Plugins
             bool on; return config.Boxes.TryGetValue(k, out on) && on ? k : null;
         }
         private static readonly HashSet<string> OvenType = new HashSet<string> { "BaseOven" };
+        private static readonly Dictionary<string, int[]> OvenLayout = new Dictionary<string, int[]>
+        {   // fuel, input, output: as Rust's screens show them
+            ["campfire"] = new[] { 1, 1, 2 }, ["furnace"] = new[] { 1, 2, 3 }, ["furnace.large"] = new[] { 2, 5, 10 },
+            ["bbq.deployed"] = new[] { 1, 3, 4 }, ["refinery_small_deployed"] = new[] { 1, 1, 3 },
+        };
         private static int OvenSlots(object o, string field)
         {
-            try { for (var t = o.GetType(); t != null; t = t.BaseType) { var f = t.GetField(field); if (f != null) return Convert.ToInt32(f.GetValue(o)); } } catch { }
-            return 0;
+            try
+            {
+                for (var t = o.GetType(); t != null; t = t.BaseType)
+                {
+                    var f = t.GetField(field, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic); if (f != null) { var v = Convert.ToInt32(f.GetValue(o)); if (v > 0) return v; break; }
+                    var pr = t.GetProperty(field, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic); if (pr != null) { var v = Convert.ToInt32(pr.GetValue(o, null)); if (v > 0) return v; break; }
+                }
+            }
+            catch { }
+            int[] known; var pf = (o as BaseEntity)?.ShortPrefabName ?? "";
+            if (!OvenLayout.TryGetValue(pf, out known)) return 0;
+            return field == "fuelSlots" ? known[0] : field == "inputSlots" ? known[1] : known[2];
         }
-        private bool BarOnly(StorageContainer e) => KindOf(e) != null && ShapeOf(e) != null;
+        private bool BarOnly(StorageContainer e, BasePlayer p = null) => KindOf(e) != null && ShapeOf(e, p) != null;
 
         // screens that aren't the 6-wide grid (fires and furnaces, the composter, the locker): the panel covers the whole screen and draws its
         // labels again on top; only Rust's slots and buttons show through (so items drag and TURN ON / Swap work as normal). Measured from Rust at 1080p.
-        private class Shape { public float Top, Bottom; public readonly List<float[]> Holes = new List<float[]>(), Lines = new List<float[]>(), Bars = new List<float[]>(); public readonly List<object[]> Labels = new List<object[]>(), Buttons = new List<object[]>(); }
+        private class Shape { public float Top, Bottom; public readonly List<float[]> Holes = new List<float[]>(), Lines = new List<float[]>(), Bars = new List<float[]>(); public readonly List<object[]> Labels = new List<object[]>(), Buttons = new List<object[]>(); public readonly List<float[]> Cards = new List<float[]>(); }
         private static void SlotRow(Shape s, int n, float top, out float c1, out float c2)
         {   // up to 5 slots, centred like Rust's (87 wide, 93 apart)
             float w = n * 93 - 6, x = 1533.5f - w / 2; c1 = x + 43.5f; c2 = x + w - 43.5f;
@@ -219,7 +236,14 @@ namespace Oxide.Plugins
             s.Lines.Add(new[] { 1532.5f, y1, 1534.5f, y2 - 10 });
             s.Labels.Add(new object[] { "▼", 1523.5f, y2 - 16, 1543.5f, y2 + 2, 13, "MiddleCenter" });
         }
-        private Shape ShapeOf(StorageContainer e)
+        // the panels are laid out like Auto Upgrade's: each part of the screen sits on its own card (the cupboard's WOOD / STONE cards and UPKEEP row),
+        // with its name in the card's top-left corner, on the theme's dark-to-colour background. Rust's slots show through the cards.
+        private static void Card(Shape s, string label, float y1, float y2, float x1 = 1258, float x2 = 1810)
+        {
+            s.Cards.Add(new[] { x1, y1, x2, y2 });
+            if (label != null) s.Labels.Add(new object[] { label, x1 + 14, y1 + 6, x1 + 300, y1 + 30, 14, "MiddleLeft" });
+        }
+        private Shape ShapeOf(StorageContainer e, BasePlayer viewer = null)
         {
             var k = RawKind(e); if (k == null) return null;
             var s = new Shape();
@@ -230,20 +254,35 @@ namespace Oxide.Plugins
                 {
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
-                    s.Bars.Add(new[] { 1249, t + 165, 1818, t + 199 });
-                    // each row's bar, like the fires' CONTROLS bar: its name on the left, our SWAP button on the right
-                    s.Labels.Add(new object[] { "OUTFIT " + (set + 1), 1261f, t + 165, 1500f, t + 199, 16, "MiddleLeft" });
-                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1684f, t + 165, 1818, t + 199 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });   // Rust's Swap if this Rust has no swap we can call   // the Swap button stays Rust's
+                    Card(s, null, t - 3, t + 201, 1249, 1815);   // one card per outfit: its slots, and its name + SWAP along the bottom
+                    s.Labels.Add(new object[] { "OUTFIT " + (set + 1), 1263f, t + 165, 1500f, t + 199, 16, "MiddleLeft" });
+                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1680f, t + 167, 1810, t + 197 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
                 }
                 return s;
             }
             if (k == "COMPOSTER")
             {
                 float c1, c2, d1, d2; s.Top = 441; s.Bottom = 915;
-                s.Labels.Add(new object[] { "INPUT", 1285f, 555f, 1500f, 580f, 16, "MiddleLeft" }); SlotRow(s, 5, 590, out c1, out c2);
-                s.Labels.Add(new object[] { "OUTPUT", 1285f, 723f, 1500f, 748f, 16, "MiddleLeft" }); SlotRow(s, 3, 758, out d1, out d2);
-                Join(s, c1, c2, 690, 744);
-                s.Holes.Add(new[] { 1300f, 861, 1722, 882 }); s.Holes.Add(new[] { 1732f, 855, 1765, 889 });   // Rust's progress bar and its icon
+                Card(s, "INPUT", 546, 686); SlotRow(s, 5, 590, out c1, out c2);
+                Card(s, "OUTPUT", 714, 851); SlotRow(s, 3, 758, out d1, out d2);
+                s.Labels.Add(new object[] { "▼", 1523.5f, 690f, 1543.5f, 710f, 13, "MiddleCenter" });
+                Card(s, null, 853, 910);
+                s.Holes.Add(new[] { 1300f, 861, 1722, 882 }); s.Holes.Add(new[] { 1732f, 855, 1765, 889 });   // Rust's progress bar and its icon (they only show, nothing to press)
+                return s;
+            }
+            if (k == "DROP BOX" && !DropOwner(e, viewer))
+            {   // someone posting into a drop box: 4 slots to drop items in, then SUBMIT (ours)
+                s.Top = 607; s.Bottom = 915;
+                Card(s, null, 681, 771);
+                s.Labels.Add(new object[] { "DEPOSIT", 1272f, 681f, 1350f, 771f, 14, "MiddleLeft" });
+                for (var i = 0; i < 4; i++) s.Holes.Add(new[] { 1357f + 90 * i, 683, 1441f + 90 * i, 767 });
+                Card(s, "CONTROLS", 776, 912);
+                if (DropSubmit(e) != null)
+                {
+                    s.Buttons.Add(new object[] { new[] { 1272f, 815, 1452, 900 }, "submit" });
+                    s.Labels.Add(new object[] { "Press SUBMIT to send what's in the slots. You can't undo this.", 1466f, 815f, 1800f, 900f, 15, "MiddleLeft" });
+                }
+                else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });   // Rust's Submit if this Rust has nothing we can call
                 return s;
             }
             if (IsA(e, OvenType))
@@ -251,16 +290,34 @@ namespace Oxide.Plugins
                 int fuel = OvenSlots(e, "fuelSlots"), input = OvenSlots(e, "inputSlots"), output = OvenSlots(e, "outputSlots");
                 bool big = output > 5 || input > 5 || fuel > 5;
                 float ft = big ? 299 : 407, it = big ? 467 : 575, ot = big ? 643 : 743, a1, a2, b1, b2, c1, c2, x1, x2;
+                int orows = (output + 4) / 5;
                 s.Top = (big ? 247 : 355) - BARH; s.Bottom = 915;
-                s.Labels.Add(new object[] { "FUEL", 1285f, ft - 35, 1500f, ft - 10, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, fuel), ft, out a1, out a2);
-                s.Labels.Add(new object[] { "INPUT", 1285f, it - 35, 1500f, it - 10, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, input), it, out b1, out b2);
-                s.Labels.Add(new object[] { "OUTPUT", 1285f, ot - 35, 1500f, ot - 10, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, output), ot, out c1, out c2);
-                for (var r = 1; r * 5 < output; r++) SlotRow(s, Math.Min(5, output - r * 5), ot + 93 * r, out x1, out x2);
-                Join(s, a1, a2, ft + 87 + 12, it - 6); Join(s, b1, b2, it + 87 + 12, ot - 6);
-                s.Bars.Add(new[] { 1249f, 868, 1818, 915 }); s.Labels.Add(new object[] { "CONTROLS", 1261f, 868f, 1500f, 915f, 18, "MiddleLeft" });
-                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1684f, 868, 1818, 915 }, "oven" });
-                else s.Holes.Add(new[] { 1684f, 868, 1818, 915 });   // our TURN ON / OFF (Rust's if this Rust has no way to call it)
+                Card(s, "FUEL", ft - 44, ft + 97); SlotRow(s, Math.Min(5, fuel), ft, out a1, out a2);
+                Card(s, "INPUT", it - 44, it + 97); SlotRow(s, Math.Min(5, input), it, out b1, out b2);
+                Card(s, "OUTPUT", ot - 44, ot + 93 * (orows - 1) + 97); SlotRow(s, Math.Min(5, output), ot, out c1, out c2);
+                for (var r = 1; r < orows; r++) SlotRow(s, Math.Min(5, output - r * 5), ot + 93 * r, out x1, out x2);
+                s.Labels.Add(new object[] { "▼", 1523.5f, ft + 97, 1543.5f, it - 44, 13, "MiddleCenter" });
+                s.Labels.Add(new object[] { "▼", 1523.5f, it + 97, 1543.5f, ot - 44, 13, "MiddleCenter" });
+                Card(s, null, 866, 912); s.Labels.Add(new object[] { "CONTROLS", 1272f, 866f, 1500f, 912f, 16, "MiddleLeft" });
+                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1680f, 870, 1806, 908 }, "oven" });
+                else s.Holes.Add(new[] { 1684f, 868, 1818, 915 });   // Rust's TURN ON if this Rust has no way to call it
                 return s;
+            }
+            return null;
+        }
+        // drop boxes: the owner sees the storage (a normal 2-row box); everyone else sees the deposit slots and Submit
+        private static bool DropOwner(StorageContainer e, BasePlayer p)
+        {
+            if (p == null) return true;
+            try { var m = e.GetType().GetMethod("PlayerIsOwner", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(BasePlayer) }, null); if (m != null) return (bool)m.Invoke(e, new object[] { p }); } catch { }
+            return e.OwnerID == p.userID;
+        }
+        private static MethodInfo DropSubmit(object box)
+        {   // Rust's own "submit what's in the slots" (takes the player)
+            foreach (var m in box.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (m.Name.IndexOf("Submit", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var ps = m.GetParameters(); if (ps.Length == 1 && ps[0].ParameterType == typeof(BasePlayer)) return m;
             }
             return null;
         }
@@ -366,7 +423,8 @@ namespace Oxide.Plugins
         {
             var c = box?.inventory; if (c == null) return;
             var mode = ModeOf(p); var merged = 0;
-            var ownSlots = BarOnly(box);   // locker / composter / refinery: Rust puts each item in a slot that takes it (fuel in the fuel slot and so on)
+            if (box.ShortPrefabName == "dropbox.deployed" && !DropOwner(box, p)) return;   // posting into someone's drop box: nothing to sort
+            var ownSlots = BarOnly(box, p);   // locker / composter / refinery: Rust puts each item in a slot that takes it (fuel in the fuel slot and so on)
             var items = c.itemList.Where(i => i != null).OrderBy(i => i.position).ToList();
             if (items.Count == 0) { Reply(p, Cm("This box is empty.")); return; }
             if (config.MergeStacks)
@@ -471,7 +529,8 @@ namespace Oxide.Plugins
         private readonly HashSet<string> reported = new HashSet<string>();
         private void OnLootEntity(BasePlayer p, BaseEntity e)
         {
-            var box = e as StorageContainer; if (p == null || box == null) return;
+            var box = e as StorageContainer; if (p == null || e == null) return;
+            if (box == null) { var key = "type:" + e.GetType().Name; if (IsAdmin(p) && reported.Add(key)) Puts($"No panel on '{e.ShortPrefabName}' ({e.GetType().Name}): it isn't a storage container"); return; }
             if (IsVirt(p)) Hide(p);   // a real box opened: the normal panel instead
             if (KindOf(box) == null)
             {   // admins: say once in the server console why a box has no panel, so it's easy to report
@@ -515,6 +574,7 @@ namespace Oxide.Plugins
                 case "vclose": Hide(p); return;   // /bsa's X
                 case "sort": if (inVirt) SortFake(p); else SortBox(p, box); Draw(p, box); return;
                 case "oven": if (box != null && !inVirt) { ToggleOven(p, box); NextTick(() => Draw(p, box)); } return;
+                case "submit": if (box != null && !inVirt) { try { DropSubmit(box)?.Invoke(box, new object[] { p }); } catch { } NextTick(() => Draw(p, box)); } return;
                 case "swap": { int r; if (box != null && !inVirt && a.Length > 1 && int.TryParse(a[1], out r)) Swap(p, box, r); } return;
                 case "mode": modeOf[p.userID] = (ModeOf(p) + (a.Length > 1 && a[1] == "-1" ? 2 : 1)) % 3; Draw(p, box); return;
                 case "set": if (!inVirt && !config.PlayerSettingsIcon) return; if (!settingsOpen.Remove(p.userID)) settingsOpen.Add(p.userID); Pop(p, true); Draw(p, box); return;
@@ -592,7 +652,7 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, string> img = new Dictionary<string, string>();
         private string Img(string k) { string v; return img.TryGetValue(k, out v) ? v : ""; }
         // the box's rows decide where the panel goes: Rust stacks the rows up from the bottom of the screen
-        private static int Rows(StorageContainer box) => box == null || box.inventory == null ? 8 : Mathf.Clamp(Mathf.CeilToInt(box.inventory.capacity / 6f), 1, 8);
+        private static int Rows(StorageContainer box) => box == null || box.inventory == null ? 8 : box.ShortPrefabName == "dropbox.deployed" ? 2 : Mathf.Clamp(Mathf.CeilToInt(box.inventory.capacity / 6f), 1, 8);
         private static float SlotTop(int rows) => 919 - 93 * rows;
         private static float PanelTop(int rows) => SlotTop(rows) - M - BARH;
         private static float PanelH(int rows) => 912 + M - PanelTop(rows);
@@ -626,7 +686,7 @@ namespace Oxide.Plugins
             GREY = Rgb(34, 34, 34), ROW = Rgb(41, 40, 39), REDTX = Rgb(230, 80, 62), NOTENOUGH = Rgb(74, 32, 26);
         // Welcome Menu's left panel: dark at the top, into the theme colour at the bottom (drawn in bands: Rust's UI has no gradients)
         // the dark area behind the panel (see Show): the colour Rust's blur gets under the cupboard slots
-        private static readonly string SlotUnder = Rgb(26, 25, 23);
+        private static readonly string SlotUnder = Rgb(26, 25, 23), CardCol = "0.2 0.2 0.21 0.80";   // Auto Upgrade's cards (Rust's menu row colour)
         private string GradAt(float t)
         {
             var c = Acc(); float a = Mathf.Clamp01((t - 0.3f) / 0.7f);
@@ -706,7 +766,7 @@ namespace Oxide.Plugins
         {
             Use(p);
             CuiHelper.DestroyUi(p, UiBg); CuiHelper.DestroyUi(p, UiUnder);
-            var isVirt = IsVirt(p); var rows = isVirt ? 8 : Rows(box); var shape = isVirt ? null : ShapeOf(box); var bar = shape != null;
+            var isVirt = IsVirt(p); var rows = isVirt ? 8 : Rows(box); var shape = isVirt ? null : ShapeOf(box, p); var bar = shape != null;
             float PY = bar ? shape.Top : PanelTop(rows), PH = bar ? shape.Bottom - shape.Top : PanelH(rows), Y0 = SlotTop(rows) - PY, X0 = SX - PX, x1 = X0 + 6 * S + 5 * SG, y1 = Y0 + rows * S + (rows - 1) * SG;
             Func<float, float, float, float, Dictionary<string, object>> P = (a, b, c, d) => Cui.L(a, b, c, d, PW, PH);
             var ui = new Cui("BS.s") { Fade = FadeIn };
@@ -731,6 +791,7 @@ namespace Oxide.Plugins
                     float a1 = Mathf.Max(0, r[0] - PX - 1), b1 = Mathf.Max(BARH - 1, r[1] - PY - 1), a2 = Mathf.Min(PW, r[2] - PX + 1), b2 = Mathf.Min(PH, r[3] - PY + 1);
                     if (b2 - b1 > 40) piece(a1, b1, a2, b2); else ui.Box(UiBg, GradAt(((b1 + b2) / 2) / PH), P(a1, b1, a2, b2));
                 }
+                foreach (var c in shape.Cards) foreach (var r in Cut(c[0], c[1], c[2], c[3], shape.Holes)) ui.Box(UiBg, CardCol, P(r[0] - PX - 0.5f, r[1] - PY - 0.5f, r[2] - PX + 0.5f, r[3] - PY + 0.5f));
                 foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, "1 1 1 0.05", P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
                 foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
@@ -758,7 +819,7 @@ namespace Oxide.Plugins
             Use(p); int g0; gen.TryGetValue(p.userID, out g0); var old = "BS.D" + g0; var name = "BS.D" + (g0 + 1); gen[p.userID] = g0 + 1;
             var ui = into ?? new Cui(name); if (into != null) ui.Prefix(name);
             ui.Add(UiBg, name, Cui.L(0, 0, 1, 1, 1, 1));
-            var rows = isVirt ? 8 : Rows(box); var shp = isVirt ? null : ShapeOf(box); float PH = shp != null ? shp.Bottom - shp.Top : PanelH(rows), Y0 = SlotTop(rows) - PanelTop(rows), X0 = SX - PX;
+            var rows = isVirt ? 8 : Rows(box); var shp = isVirt ? null : ShapeOf(box, p); float PH = shp != null ? shp.Bottom - shp.Top : PanelH(rows), Y0 = SlotTop(rows) - PanelTop(rows), X0 = SX - PX;
             Func<float, float, float, float, Dictionary<string, object>> P = (a, b, c, d) => Cui.L(a, b, c, d, PW, PH);
             var grad = Img("grad_btn"); var gear = isVirt || config.PlayerSettingsIcon; var open = gear && settingsOpen.Contains(p.userID);
             float gx = isVirt ? 44 : 0;
@@ -783,6 +844,7 @@ namespace Oxide.Plugins
                 {   // our own TURN ON / OFF and Swap, in the panel's colours
                     var r = (float[])b[0]; var cmd = (string)b[1]; Func<float, float, float, float, Dictionary<string, object>> Q = (x1, y1, x2, y2) => P(x1 - PX, y1 - shp.Top, x2 - PX, y2 - shp.Top);
                     if (cmd == "oven") { var on = IsOn(box); ui.Button(name, on ? AccA(.95f) : GREEN, Q(r[0], r[1], r[2], r[3]), T(on ? "TURN OFF" : "TURN ON"), 18, BRIGHT, "bs oven", grad); }
+                    else if (cmd == "submit") ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("SUBMIT"), 22, BRIGHT, "bs submit", grad);
                     else ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("SWAP"), 18, BRIGHT, "bs " + cmd, grad);
                 }
             if (isVirt && f != null)
