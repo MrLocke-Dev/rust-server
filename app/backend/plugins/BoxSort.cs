@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.0")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.1")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -93,6 +93,8 @@ namespace Oxide.Plugins
             ["Submit"] = new[] { "Absenden", "Envoyer", "Enviar", "Отправить" },
             ["Swap"] = new[] { "Tauschen", "Échanger", "Cambiar", "Сменить" },
             ["Controls"] = new[] { "Steuerung", "Commandes", "Controles", "Управление" },
+            ["Loot"] = new[] { "Beute", "Butin", "Botín", "Добыча" },
+            ["LIGHTS"] = new[] { "LICHTER", "LUMIÈRES", "LUCES", "СВЕТИЛЬНИКИ" },
             ["Press this button to submit the contents. You cannot undo this."] = new[] { "Mit diesem Knopf wird der Inhalt abgeschickt. Das lässt sich nicht rückgängig machen.", "Ce bouton envoie le contenu. Impossible d'annuler.", "Este botón envía el contenido. No se puede deshacer.", "Эта кнопка отправит содержимое. Отменить нельзя." },
             ["DEPOSIT"] = new[] { "EINWURF", "DÉPÔT", "DEPÓSITO", "ВЛОЖИТЬ" },
             ["Press SUBMIT to send what's in the slots. You can't undo this."] = new[] { "ABSENDEN schickt den Inhalt ab. Das lässt sich nicht rückgängig machen.", "ENVOYER envoie le contenu. Impossible d'annuler.", "ENVIAR manda el contenido. No se puede deshacer.", "ОТПРАВИТЬ отправит содержимое. Отменить нельзя." },
@@ -158,7 +160,7 @@ namespace Oxide.Plugins
         // the composter, small refinery and locker have their own screens, so they get the bar on top of their screen instead.
         // Not: furnaces / ovens / campfires, the tool cupboard (Auto Upgrade's panel), shops, recyclers, benches, loot crates, turrets and fuel tanks.
         private static readonly string[] BoxNames = { "LARGE WOODEN BOX", "SMALL WOODEN BOX", "STORAGE BARREL", "COFFIN", "FRIDGE", "SMALL STASH", "DROP BOX", "MAILBOX",
-            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
+            "VENDING MACHINE", "LOCKER", "COMPOSTER", "CAMPFIRE", "BARBEQUE", "FURNACE", "LARGE FURNACE", "SMALL REFINERY", "LIGHTS", "OTHER FIRES", "VEHICLE STORAGE", "OTHER STORAGE" };
         private static readonly Dictionary<string, string> BoxOf = new Dictionary<string, string>
         {
             ["box.wooden.large"] = "LARGE WOODEN BOX", ["woodbox_deployed"] = "SMALL WOODEN BOX",
@@ -217,11 +219,13 @@ namespace Oxide.Plugins
             return x => { foreach (var g in all) { try { var c = g(x); if (c != null) return c; } catch { } } return null; };
         }
         private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
+        // lanterns, tuna can lamps, ceiling lights, jack-o-lanterns...: a fire with just a fuel slot (Rust shows them as a plain one-slot "Loot" screen)
+        private static bool IsLight(BaseEntity e) => IsA(e, OvenType) && Inv(e) != null && (Inv(e).capacity <= 2 && OvenSlots(e, "inputSlots") < 1 || Inv(e).capacity <= 1);
         private static string WhyNot(BaseEntity e)
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
             if (e == null || e.IsDestroyed || Inv(e) == null) return "no inventory";
             var pf = e.ShortPrefabName ?? "";
-            if (BoxOf.ContainsKey(pf)) return null;
+            if (BoxOf.ContainsKey(pf) || IsLight(e)) return null;
             if (Inv(e).capacity < 2) return "only " + Inv(e).capacity + " slot";
             for (var t = e.GetType(); t != null; t = t.BaseType) if (NotStorage.Contains(t.Name)) return "it is a " + t.Name;
             if (pf.Contains("fuel") || pf.Contains("ammo")) return "fuel / ammo slot";
@@ -232,6 +236,7 @@ namespace Oxide.Plugins
         {
             if (WhyNot(e) != null) return null;
             string k; if (BoxOf.TryGetValue(e.ShortPrefabName ?? "", out k)) return k;
+            if (IsLight(e)) return "LIGHTS";
             if (IsA(e, OvenType)) return "OTHER FIRES";
             for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
             return "OTHER STORAGE";
@@ -326,6 +331,14 @@ namespace Oxide.Plugins
                 s.Bars.Add(new[] { 1247f, 811, 1821, 916 });
                 s.Labels.Add(new object[] { "Press this button to submit the contents. You cannot undo this.", 1462f, 823f, 1808f, 904f, 16, "MiddleCenter" });
                 if (DropSubmit(e) != null) s.Buttons.Add(new object[] { new[] { 1261f, 823, 1452, 904 }, "submit" }); else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });
+                return s;
+            }
+            if (IsLight(e))
+            {   // Rust's screen: LOOT title, a "Loot" bar 1249-1819 x 788-820, then the fuel slot(s) centred below at 830-914 (84 wide)
+                s.Top = 788 - BARH; s.Bottom = 925;
+                s.Bars.Add(new[] { 1247f, 788, 1821, 820 }); s.Labels.Add(new object[] { "Loot", 1263f, 788f, 1500f, 820f, 16, "MiddleLeft" });
+                int n = Math.Max(1, Inv(e).capacity); float w = 84 * n + 6 * (n - 1), x0 = 1534 - w / 2;
+                for (var i = 0; i < n; i++) s.Holes.Add(new[] { x0 + 90 * i, 830, x0 + 90 * i + 84, 914 });
                 return s;
             }
             if (IsA(e, OvenType))
