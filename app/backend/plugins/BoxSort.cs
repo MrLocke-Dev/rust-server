@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.6")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.7")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -91,6 +91,11 @@ namespace Oxide.Plugins
             ["TURN ON"] = new[] { "EINSCHALTEN", "ALLUMER", "ENCENDER", "ВКЛЮЧИТЬ" },
             ["TURN OFF"] = new[] { "AUSSCHALTEN", "ÉTEINDRE", "APAGAR", "ВЫКЛЮЧИТЬ" },
             ["SWAP"] = new[] { "TAUSCHEN", "ÉCHANGER", "CAMBIAR", "СМЕНИТЬ" },
+            ["FUEL"] = new[] { "BRENNSTOFF", "COMBUSTIBLE", "COMBUSTIBLE", "ТОПЛИВО" },
+            ["INPUT"] = new[] { "EINGABE", "ENTRÉE", "ENTRADA", "ВХОД" },
+            ["OUTPUT"] = new[] { "AUSGABE", "SORTIE", "SALIDA", "ВЫХОД" },
+            ["CONTROLS"] = new[] { "STEUERUNG", "COMMANDES", "CONTROLES", "УПРАВЛЕНИЕ" },
+            ["OUTFIT"] = new[] { "OUTFIT", "TENUE", "ATUENDO", "КОМПЛЕКТ" },
             ["It needs fuel to turn on."] = new[] { "Zum Einschalten braucht es Brennstoff.", "Il faut du combustible pour l'allumer.", "Necesita combustible para encenderse.", "Нужно топливо, чтобы включить." },
             ["NAME"] = new[] { "NAME", "NOM", "NOMBRE", "ИМЯ" },
             ["CATEGORY"] = new[] { "KATEGORIE", "CATÉGORIE", "CATEGORÍA", "КАТЕГОРИЯ" },
@@ -226,7 +231,9 @@ namespace Oxide.Plugins
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
                     s.Bars.Add(new[] { 1249, t + 165, 1818, t + 199 });
-                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 165, 1622, t + 199 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });   // our Swap (Rust's if this Rust has no swap we can call)   // the Swap button stays Rust's
+                    // each row's bar, like the fires' CONTROLS bar: its name on the left, our SWAP button on the right
+                    s.Labels.Add(new object[] { "OUTFIT " + (set + 1), 1261f, t + 165, 1500f, t + 199, 16, "MiddleLeft" });
+                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1684f, t + 165, 1818, t + 199 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });   // Rust's Swap if this Rust has no swap we can call   // the Swap button stays Rust's
                 }
                 return s;
             }
@@ -726,7 +733,7 @@ namespace Oxide.Plugins
                 }
                 foreach (var b in shape.Bars) foreach (var r in Cut(b[0], b[1], b[2], b[3], shape.Holes)) ui.Box(UiBg, "1 1 1 0.05", P(r[0] - PX, r[1] - PY, r[2] - PX, r[3] - PY));
                 foreach (var l in shape.Lines) ui.Box(UiBg, MUTED, P(l[0] - PX, l[1] - PY, l[2] - PX, l[3] - PY));
-                foreach (var t in shape.Labels) ui.Text(UiBg, (string)t[0], (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
+                foreach (var t in shape.Labels) ui.Text(UiBg, ((string)t[0]).StartsWith("OUTFIT ") ? T("OUTFIT") + ((string)t[0]).Substring(6) : T((string)t[0]), (int)t[5], P((float)t[1] - PX, (float)t[2] - PY, (float)t[3] - PX, (float)t[4] - PY), (string)t[0] == "▼" ? MUTED : TEXT, (string)t[6]);
             }
             // top bar: logo tile with the theme glow, title and the box's name
             TopGrad(ui, UiBg, (a, b) => P(0, a, PW, b), 0, BARH); ui.Box(UiBg, "1 1 1 0.06", P(0, BARH - 1, PW, BARH));
@@ -776,7 +783,7 @@ namespace Oxide.Plugins
                 {   // our own TURN ON / OFF and Swap, in the panel's colours
                     var r = (float[])b[0]; var cmd = (string)b[1]; Func<float, float, float, float, Dictionary<string, object>> Q = (x1, y1, x2, y2) => P(x1 - PX, y1 - shp.Top, x2 - PX, y2 - shp.Top);
                     if (cmd == "oven") { var on = IsOn(box); ui.Button(name, on ? AccA(.95f) : GREEN, Q(r[0], r[1], r[2], r[3]), T(on ? "TURN OFF" : "TURN ON"), 18, BRIGHT, "bs oven", grad); }
-                    else ui.Button(name, GREEN, Q(r[0], r[1] + 2, r[2], r[3] - 2), T("SWAP"), 18, BRIGHT, "bs " + cmd, grad);
+                    else ui.Button(name, GREEN, Q(r[0], r[1], r[2], r[3]), T("SWAP"), 18, BRIGHT, "bs " + cmd, grad);
                 }
             if (isVirt && f != null)
                 for (var i = 0; i < rows * 6; i++)
