@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.8")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.9")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -299,12 +299,12 @@ namespace Oxide.Plugins
             var s = new Shape();
             if (k == "LOCKER")
             {
-                s.Top = 222; s.Bottom = 926;
+                s.Top = 222; s.Bottom = 915;
                 for (var set = 0; set < 3; set++)
                 {
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
-                    s.Bars.Add(new[] { 1252, t + 165, 1812, t + 199 });   // Rust's Swap bar, lined up with the slots above it
+                    s.Bars.Add(new[] { 1247, t + 165, 1821, t + 199 });   // Rust's Swap bar, edge to edge
                     s.Buttons.Add(new object[] { new[] { 1433f, t + 168, 1622, t + 197 }, "swap " + set });
                 }
                 return s;
@@ -320,10 +320,10 @@ namespace Oxide.Plugins
             }
             if (k == "DROP BOX" && !DropOwner(e, viewer))
             {   // someone posting into a drop box
-                s.Top = 607; s.Bottom = 926;
+                s.Top = 607; s.Bottom = 915;
                 for (var i = 0; i < 4; i++) s.Holes.Add(new[] { 1357f + 90 * i, 683, 1441f + 90 * i, 767 });
-                s.Bars.Add(new[] { 1249f, 776, 1818, 808 }); s.Labels.Add(new object[] { "Controls", 1263f, 776f, 1500f, 808f, 16, "MiddleLeft" });
-                s.Bars.Add(new[] { 1249f, 811, 1818, 915 });
+                s.Bars.Add(new[] { 1247f, 776, 1821, 808 }); s.Labels.Add(new object[] { "Controls", 1263f, 776f, 1500f, 808f, 16, "MiddleLeft" });
+                s.Bars.Add(new[] { 1247f, 811, 1821, 915 });
                 s.Labels.Add(new object[] { "Press this button to submit the contents. You cannot undo this.", 1462f, 823f, 1808f, 904f, 16, "MiddleCenter" });
                 if (DropSubmit(e) != null) s.Buttons.Add(new object[] { new[] { 1261f, 823, 1452, 904 }, "submit" }); else s.Holes.Add(new[] { 1259f, 821, 1455, 906 });
                 return s;
@@ -333,14 +333,14 @@ namespace Oxide.Plugins
                 int fuel = OvenSlots(e, "fuelSlots"), input = OvenSlots(e, "inputSlots"), output = OvenSlots(e, "outputSlots");
                 bool big = output > 5 || input > 5 || fuel > 5;
                 float ft = big ? 299 : 407, it = big ? 467 : 575, ot = big ? 643 : 743, a1, a2, b1, b2, c1, c2, x1, x2;
-                s.Top = (big ? 247 : 355) - BARH; s.Bottom = 926;
+                s.Top = (big ? 247 : 355) - BARH; s.Bottom = 915;
                 s.Labels.Add(new object[] { "FUEL", 1285f, ft - 35, 1500f, ft - 11, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, fuel), ft, out a1, out a2);
                 s.Labels.Add(new object[] { "INPUT", 1285f, it - 35, 1500f, it - 11, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, input), it, out b1, out b2);
                 s.Labels.Add(new object[] { "OUTPUT", 1285f, (big ? 612 : ot - 23) - 12, 1500f, (big ? 612 : ot - 23) + 12, 16, "MiddleLeft" }); SlotRow(s, Math.Min(5, output), ot, out c1, out c2);
                 for (var r = 1; r * 5 < output; r++) SlotRow(s, Math.Min(5, output - r * 5), ot + 93 * r, out x1, out x2);
                 Arrow(s, a1, a2, ft + 87, it - 17); Arrow(s, b1, b2, it + 87, big ? 618 : ot - 17);
-                s.Bars.Add(new[] { 1249f, 868, 1818, 915 }); s.Labels.Add(new object[] { "CONTROLS", 1261f, 868f, 1500f, 915f, 18, "MiddleLeft" });
-                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1684f, 868, 1818, 915 }, "oven" });
+                s.Bars.Add(new[] { 1247f, 868, 1821, 915 }); s.Labels.Add(new object[] { "CONTROLS", 1261f, 868f, 1500f, 915f, 18, "MiddleLeft" });
+                if (Method(e, "StartCooking") != null && Method(e, "StopCooking") != null) s.Buttons.Add(new object[] { new[] { 1687f, 868, 1821, 915 }, "oven" });
                 else s.Holes.Add(new[] { 1684f, 868, 1818, 915 });
                 return s;
             }
