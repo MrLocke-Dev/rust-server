@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.7")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.8")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -177,19 +177,44 @@ namespace Oxide.Plugins
           "DroppedItemContainer", "LiquidContainer", "FlameTurret", "GunTrap", "SlotMachine", "BigWheelBettingTerminal", "CardTable", "IndustrialCrafter", "FuelGenerator" };
         private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
         // the box's slots: storage boxes, and things like the electric wall cabinet and vending machine that keep theirs another way
+        private static readonly Dictionary<Type, Func<BaseEntity, ItemContainer>> invGetters = new Dictionary<Type, Func<BaseEntity, ItemContainer>>();
         private static ItemContainer Inv(BaseEntity e)
         {
             if (e == null) return null;
-            try
+            var sc = e as StorageContainer;   // normal boxes: Rust's own field, no guessing
+            if (sc != null && sc.inventory != null) return sc.inventory;
+            Func<BaseEntity, ItemContainer> get;
+            var type = e.GetType();
+            if (!invGetters.TryGetValue(type, out get)) invGetters[type] = get = FindInv(type);
+            try { return get?.Invoke(e); } catch { return null; }
+        }
+        // other things (electric wall cabinet, vending machine...) keep their slots as a field or a property; find it once per type
+        private static Func<BaseEntity, ItemContainer> FindInv(Type type)
+        {
+            const BindingFlags F = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var all = new List<Func<BaseEntity, ItemContainer>>(); Func<BaseEntity, ItemContainer> named = null;
+            for (var t = type; t != null && t != typeof(object); t = t.BaseType)
             {
-                for (var t = e.GetType(); t != null; t = t.BaseType)
+                foreach (var p in t.GetProperties(F | BindingFlags.DeclaredOnly))
                 {
-                    var f = t.GetField("inventory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                    if (f != null && typeof(ItemContainer).IsAssignableFrom(f.FieldType)) return f.GetValue(e) as ItemContainer;
+                    if (!typeof(ItemContainer).IsAssignableFrom(p.PropertyType) || p.GetIndexParameters().Length > 0 || !p.CanRead) continue;
+                    var pp = p; Func<BaseEntity, ItemContainer> g = x => pp.GetValue(x, null) as ItemContainer;
+                    if (named == null && p.Name.ToLower().Contains("inventory")) named = g; all.Add(g);
+                }
+                foreach (var f in t.GetFields(F | BindingFlags.DeclaredOnly))
+                {
+                    if (!typeof(ItemContainer).IsAssignableFrom(f.FieldType)) continue;
+                    var ff = f; Func<BaseEntity, ItemContainer> g = x => ff.GetValue(x) as ItemContainer;
+                    if (named == null && f.Name.ToLower().Contains("inventory")) named = g; all.Add(g);
                 }
             }
-            catch { }
-            return null;
+            foreach (var i in type.GetInterfaces())   // e.g. Rust's IItemContainerEntity.inventory
+                foreach (var p in i.GetProperties())
+                    if (typeof(ItemContainer).IsAssignableFrom(p.PropertyType) && p.GetIndexParameters().Length == 0)
+                    { var pp = p; Func<BaseEntity, ItemContainer> g = x => pp.GetValue(x, null) as ItemContainer; if (named == null) named = g; all.Add(g); }
+            if (named != null) return named;
+            if (all.Count == 0) return null;
+            return x => { foreach (var g in all) { try { var c = g(x); if (c != null) return c; } catch { } } return null; };
         }
         private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
         private static string WhyNot(BaseEntity e)
