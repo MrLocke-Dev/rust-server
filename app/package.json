@@ -1,0 +1,55 @@
+{
+ "name": "rust-server",
+ "productName": "Rust Server",
+ "version": "0.2.0",
+ "description": "Run Rust dedicated servers on your PC",
+ "author": "BottleOfLean",
+ "main": "main.js",
+ "build": {
+  "appId": "com.bottleoflean.rustserver",
+  "productName": "Rust Server",
+  "files": [
+   "main.js",
+   "preload.js",
+   "backend/**",
+   "ui/**",
+   "icon.png",
+   "node_modules/ws/**",
+   "node_modules/adm-zip/**"
+  ],
+  "win": {
+   "target": [
+    {
+     "target": "nsis",
+     "arch": [
+      "x64"
+     ]
+    }
+   ],
+   "icon": "icon.png",
+   "requestedExecutionLevel": "asInvoker",
+   "signAndEditExecutable": false
+  },
+  "nsis": {
+   "oneClick": true,
+   "perMachine": false,
+   "runAfterFinish": true,
+   "artifactName": "RustServer.exe",
+   "shortcutName": "Rust Server",
+   "createDesktopShortcut": true
+  },
+  "directories": {
+   "output": "dist"
+  }
+ },
+ "devDependencies": {
+  "electron": "^33.4.11",
+  "electron-builder": "^25.1.8",
+  "resedit": "^2"
+ },
+ "dependencies": {
+  "adm-zip": "^0.5",
+  "ws": "^8"
+ },
+ "repository": "https://github.com/MrLocke-Dev/rust-server"
+}
