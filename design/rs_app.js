@@ -477,6 +477,7 @@ function demo(n) {
   else if (m.rows || m.lines) listInit(n);
   applyLook(n);
   document.querySelectorAll('#ui .btn, #ui input').forEach(b => b.style.webkitAppRegion = 'no-drag');
+  allBtns(n).forEach(b => { if (b._cmd === 'rs.min') b.onclick = () => call('minimize'); });
   allBtns(n).forEach(b => { if (b._cmd === 'rs.close') b.onclick = closeAsk; });
   const help = btnText(n, '?');
   if (help) help.onclick = () => modal('Rust Server', 'by BᴏᴛᴛʟᴇOꜰLᴇᴀɴ. Runs Rust dedicated servers on this PC. The server tabs under the top bar pick which server a page shows.', [], { kicker: 'HELP', scroll: true, sections: [

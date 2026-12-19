@@ -39,7 +39,8 @@ def shell(ACTIVE, setup=False):
         button(ROOT, RED, rect(890.5, 0, 1029.5, 70), "SETUP", 18, WHITE, "rs.none")
         els.append({"name": "SM.StepCount", "parent": ROOT, "components": [
                 {"type": "UnityEngine.UI.Text", "text": "<size=8><color=#f2f2f2>STEP</color></size>  %s / 6" % ACTIVE, "fontSize": 16,
-                 "font": "robotocondensed-bold.ttf", "align": "MiddleRight", "color": TEXT}, rect(1300, 0, 1795, 70)]})
+                 "font": "robotocondensed-bold.ttf", "align": "MiddleRight", "color": TEXT}, rect(1300, 0, 1748, 70)]})
+        button(ROOT, GREY, rect(1768, 15, 1808, 55), "_", 18, WHITE, "rs.min")
         button(ROOT, "0.80 0.25 0.16 0.95", rect(1815, 15, 1855, 55), "X", 18, WHITE, "rs.cancel")
         return
     tabs = [("HOME", 476, 615), ("CONSOLE", 615, 765), ("PLAYERS", 765, 915), ("PLUGINS", 915, 1045),
@@ -50,12 +51,13 @@ def shell(ACTIVE, setup=False):
                WHITE if on else TEXT, "sm.tab " + label.lower())
     els.append({"name": "SM.Running", "parent": ROOT, "components": [
         {"type": "UnityEngine.UI.Text", "text": "<size=8><color=#f2f2f2>RUNNING</color></size>  2 / 3", "fontSize": 16,
-         "font": "robotocondensed-bold.ttf", "align": "MiddleRight", "color": TEXT}, rect(1300, 0, 1671, 70)]})
-    button(ROOT, GREY, rect(1687, 15, 1727, 55), "?", 18)
-    panel(ROOT, "1 1 1 0.12", rect(1747, 15, 1749.5, 55))
-    gb = button(ROOT, GREEN, rect(1768, 15, 1808, 55), "", 18, TEXT, "sm.tab settings")
+         "font": "robotocondensed-bold.ttf", "align": "MiddleRight", "color": TEXT}, rect(1300, 0, 1624, 70)]})
+    button(ROOT, GREY, rect(1640, 15, 1680, 55), "?", 18)
+    panel(ROOT, "1 1 1 0.12", rect(1700, 15, 1702.5, 55))
+    gb = button(ROOT, GREEN, rect(1721, 15, 1761, 55), "", 18, TEXT, "sm.tab settings")
     els.append({"name": "SM.Gear", "parent": gb, "components": [
         {"type": "UnityEngine.UI.RawImage", "png": "{GEAR_ID}", "color": "1 1 1 1"}, local(10, 10, 30, 30, 40, 40)]})
+    button(ROOT, GREY, rect(1768, 15, 1808, 55), "_", 18, WHITE, "rs.min")   # minimise to the taskbar
     button(ROOT, "0.80 0.25 0.16 0.95", rect(1815, 15, 1855, 55), "X", 18, WHITE, "rs.close")
 
 # ---------------------------------------------------------------- HOME

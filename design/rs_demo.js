@@ -467,6 +467,7 @@ function demo(n) {
   else if (m.kind === 'setup') setupInit(n);
   else if (m.rows || m.lines) listInit(n);
   applyLook(n);
+  allBtns(n).forEach(b => { if (b._cmd === 'rs.min') b.onclick = () => toast('Minimises Rust Server to the taskbar'); });
   allBtns(n).forEach(b => { if (b._cmd === 'rs.close') b.onclick = () => modal('Close Rust Server?', `${SV.filter(s => s.run).length} server(s) are running.`, [
     { label: 'Minimise to tray', kind: 'good', fn: () => toast('Rust Server keeps running in the system tray') },
     { label: 'Stop servers and close', kind: 'danger', fn: () => confirmDo('Save and stop every server, then close the app?', () => { SV.forEach(s => { s.run = false; s.pl = 0; }); go('home'); toast('All servers stopped'); }) }], { kicker: 'CLOSE' }); });
