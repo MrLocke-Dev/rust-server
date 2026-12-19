@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Welcome Menu", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.7")]
+    [Info("Welcome Menu", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.8")]
     [Description("Welcome menu with rules, commands, shop, kits and links, in the Rust main-menu style")]
     public class WelcomeMenu : RustPlugin
     {
@@ -1876,13 +1876,26 @@ namespace Oxide.Plugins
             foreach (var d in data.Players.Values) foreach (var k in config.Kits.Where(x => x.CooldownMinutes < 0)) d.Claims.Remove(k.Name);
             SaveData();
         }
+        // players join asleep: the menu and its button wait until they wake up
+        private readonly HashSet<ulong> waitingToWake = new HashSet<ulong>();
         private void OnPlayerConnected(BasePlayer p)
         {
             if (p == null) return;
-            timer.Once(5f, () => ShowLauncher(p));   // after the HUD has loaded
-            if ((config.OpenOnJoin && !Pd(p).NoJoin) || (config.RequireRules && !Pd(p).Accepted)) timer.Once(3f, () => { if (p != null && p.IsConnected) Open(p); });
+            if (p.IsSleeping()) { waitingToWake.Add(p.userID); return; }
+            timer.Once(2f, () => Welcome(p));
         }
-        private void OnPlayerDisconnected(BasePlayer p) { if (p != null) states.Remove(p.userID); }
+        private void OnPlayerSleepEnded(BasePlayer p)
+        {
+            if (p == null || !waitingToWake.Remove(p.userID)) return;
+            timer.Once(1f, () => Welcome(p));
+        }
+        private void Welcome(BasePlayer p)
+        {
+            if (p == null || !p.IsConnected || p.IsSleeping()) return;
+            ShowLauncher(p);
+            if ((config.OpenOnJoin && !Pd(p).NoJoin) || (config.RequireRules && !Pd(p).Accepted)) Open(p);
+        }
+        private void OnPlayerDisconnected(BasePlayer p) { if (p != null) { states.Remove(p.userID); waitingToWake.Remove(p.userID); } }
         private void OnPlayerRespawned(BasePlayer p)
         {   // AUTO CLAIM ON RESPAWN: every ready kit the player has
             if (p == null || !Pd(p).AutoClaim) return;
