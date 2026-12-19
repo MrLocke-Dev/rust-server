@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.2")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.3.3")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -220,7 +220,16 @@ namespace Oxide.Plugins
         }
         private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
         // lanterns, tuna can lamps, ceiling lights, jack-o-lanterns...: a fire with just a fuel slot (Rust shows them as a plain one-slot "Loot" screen)
-        private static bool IsLight(BaseEntity e) => IsA(e, OvenType) && Inv(e) != null && (Inv(e).capacity <= 2 && OvenSlots(e, "inputSlots") < 1 || Inv(e).capacity <= 1);
+        private static readonly string[] LightWords = { "lantern", "tunalight", "tuna", "light", "candle", "lamp", "torchholder", "skull_fire", "chineselantern", "jackolantern" };
+        private static bool IsLight(BaseEntity e)
+        {
+            var inv = Inv(e); if (inv == null || inv.capacity > 2) return false;
+            if (IsA(e, OvenType) && (inv.capacity <= 1 || OvenSlots(e, "inputSlots") < 1)) return true;
+            var pf = (e.ShortPrefabName ?? "").ToLower();   // in case Rust gives lights their own class one day
+            if (LightWords.Any(w => pf.Contains(w))) return true;
+            for (var t = e.GetType(); t != null; t = t.BaseType) if (t.Name.Contains("Lantern") || t.Name.Contains("Light") || t.Name.Contains("Oven")) return true;
+            return false;
+        }
         private static string WhyNot(BaseEntity e)
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
             if (e == null || e.IsDestroyed || Inv(e) == null) return "no inventory";
