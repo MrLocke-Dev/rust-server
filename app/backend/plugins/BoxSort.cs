@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.5")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.6")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -176,19 +176,34 @@ namespace Oxide.Plugins
         { "BuildingPrivlidge", "NPCVendingMachine", "ShopFront", "Recycler", "ResearchTable", "RepairBench", "MixingTable", "Workbench", "LootContainer",
           "DroppedItemContainer", "LiquidContainer", "FlameTurret", "GunTrap", "SlotMachine", "BigWheelBettingTerminal", "CardTable", "IndustrialCrafter", "FuelGenerator" };
         private static readonly HashSet<string> Vehicles = new HashSet<string> { "BaseVehicle", "BaseVehicleModule", "BaseBoat", "BaseRidableAnimal", "BaseSubmarine" };
+        // the box's slots: storage boxes, and things like the electric wall cabinet and vending machine that keep theirs another way
+        private static ItemContainer Inv(BaseEntity e)
+        {
+            if (e == null) return null;
+            try
+            {
+                for (var t = e.GetType(); t != null; t = t.BaseType)
+                {
+                    var f = t.GetField("inventory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    if (f != null && typeof(ItemContainer).IsAssignableFrom(f.FieldType)) return f.GetValue(e) as ItemContainer;
+                }
+            }
+            catch { }
+            return null;
+        }
         private static bool IsA(object o, HashSet<string> names) { for (var t = o?.GetType(); t != null; t = t.BaseType) if (names.Contains(t.Name)) return true; return false; }
-        private static string WhyNot(StorageContainer e)
+        private static string WhyNot(BaseEntity e)
         {   // null = it gets the panel; otherwise the reason it doesn't (shown to admins in the server console, once per box type)
-            if (e == null || e.IsDestroyed || e.inventory == null) return "no inventory";
+            if (e == null || e.IsDestroyed || Inv(e) == null) return "no inventory";
             var pf = e.ShortPrefabName ?? "";
             if (BoxOf.ContainsKey(pf)) return null;
-            if (e.inventory.capacity < 2) return "only " + e.inventory.capacity + " slot";
+            if (Inv(e).capacity < 2) return "only " + Inv(e).capacity + " slot";
             for (var t = e.GetType(); t != null; t = t.BaseType) if (NotStorage.Contains(t.Name)) return "it is a " + t.Name;
             if (pf.Contains("fuel") || pf.Contains("ammo")) return "fuel / ammo slot";
             if (IsA(e, OvenType) && (OvenSlots(e, "fuelSlots") < 1 || OvenSlots(e, "inputSlots") < 1)) return "no fuel / input slots (its screen isn't the usual one)";
             return null;
         }
-        private static string RawKind(StorageContainer e)
+        private static string RawKind(BaseEntity e)
         {
             if (WhyNot(e) != null) return null;
             string k; if (BoxOf.TryGetValue(e.ShortPrefabName ?? "", out k)) return k;
@@ -196,7 +211,7 @@ namespace Oxide.Plugins
             for (var par = e.GetParentEntity(); par != null; par = par.GetParentEntity()) if (IsA(par, Vehicles)) return "VEHICLE STORAGE";
             return "OTHER STORAGE";
         }
-        private string KindOf(StorageContainer e)
+        private string KindOf(BaseEntity e)
         {
             var k = RawKind(e); if (k == null) return null;
             bool on; return config.Boxes.TryGetValue(k, out on) && on ? k : null;
@@ -222,7 +237,7 @@ namespace Oxide.Plugins
             if (!OvenLayout.TryGetValue(pf, out known)) return 0;
             return field == "fuelSlots" ? known[0] : field == "inputSlots" ? known[1] : known[2];
         }
-        private bool BarOnly(StorageContainer e, BasePlayer p = null) => KindOf(e) != null && ShapeOf(e, p) != null;
+        private bool BarOnly(BaseEntity e, BasePlayer p = null) => KindOf(e) != null && ShapeOf(e, p) != null;
 
         // screens that aren't the 6-wide grid (fires and furnaces, the composter, the locker): the panel covers the whole screen and draws its
         // labels again on top; only Rust's slots and buttons show through (so items drag and TURN ON / Swap work as normal). Measured from Rust at 1080p.
@@ -253,7 +268,7 @@ namespace Oxide.Plugins
             else s.Lines.Add(new[] { 1532.5f, bottom + 18, 1534.5f, tip - 9 });
             s.Labels.Add(new object[] { "▼", 1523.5f, tip - 15, 1543.5f, tip + 3, 14, "MiddleCenter" });
         }
-        private Shape ShapeOf(StorageContainer e, BasePlayer viewer = null)
+        private Shape ShapeOf(BaseEntity e, BasePlayer viewer = null)
         {
             var k = RawKind(e); if (k == null) return null;
             var s = new Shape();
@@ -307,7 +322,7 @@ namespace Oxide.Plugins
             return null;
         }
         // drop boxes: the owner sees the storage (a normal 2-row box); everyone else sees the deposit slots and Submit
-        private static bool DropOwner(StorageContainer e, BasePlayer p)
+        private static bool DropOwner(BaseEntity e, BasePlayer p)
         {
             if (p == null) return true;
             try { var m = e.GetType().GetMethod("PlayerIsOwner", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(BasePlayer) }, null); if (m != null) return (bool)m.Invoke(e, new object[] { p }); } catch { }
@@ -336,18 +351,18 @@ namespace Oxide.Plugins
             }
             return null;
         }
-        private void ToggleOven(BasePlayer p, StorageContainer oven)
+        private void ToggleOven(BasePlayer p, BaseEntity oven)
         {
             var on = IsOn(oven);
             try { Method(oven, on ? "StopCooking" : "StartCooking")?.Invoke(oven, null); } catch { }
-            if (!on && !IsOn(oven)) Reply(p, Cm("It needs fuel to turn on."));
+            if (!on) timer.Once(0.5f, () => { if (p != null && oven != null && !oven.IsDestroyed && !IsOn(oven)) Reply(p, Cm("It needs fuel to turn on.")); });
         }
-        private void Swap(BasePlayer p, StorageContainer locker, int row)
+        private void Swap(BasePlayer p, BaseEntity locker, int row)
         {
             var m = LockerEquip(locker); if (m == null) return;
             try { m.Invoke(locker, m.GetParameters()[0].ParameterType == typeof(int) ? new object[] { row, p } : new object[] { p, row }); } catch { }
         }
-        private object OnOvenToggle(StorageContainer oven, BasePlayer by)
+        private object OnOvenToggle(BaseEntity oven, BasePlayer by)
         {   // someone turned it on or off (our button or Rust's): everyone looking at it sees the new state
             NextTick(() => { foreach (var kv in viewing.ToList()) if (kv.Value == oven) { var q = BasePlayer.FindByID(kv.Key); if (q != null) Draw(q, oven); } });
             return null;
@@ -386,7 +401,7 @@ namespace Oxide.Plugins
             catch { }
             return null;
         }
-        private static string TitleOf(StorageContainer e)
+        private static string TitleOf(BaseEntity e)
         {
             string k = RawKind(e), t; if (k != null && k != "OTHER STORAGE" && k != "VEHICLE STORAGE" && BoxTitle.TryGetValue(k, out t)) return t;
             if (deployName == null)
@@ -420,9 +435,9 @@ namespace Oxide.Plugins
             return n != 0 ? n : b.amount.CompareTo(a.amount);
         }
         // merge part stacks (MERGE STACKS), then put everything back in order from the first slot
-        private void SortBox(BasePlayer p, StorageContainer box)
+        private void SortBox(BasePlayer p, BaseEntity box)
         {
-            var c = box?.inventory; if (c == null) return;
+            var c = Inv(box); if (c == null) return;
             var mode = ModeOf(p); var merged = 0;
             if (box.ShortPrefabName == "dropbox.deployed" && !DropOwner(box, p)) return;   // posting into someone's drop box: nothing to sort
             var ownSlots = BarOnly(box, p);   // locker / composter / refinery: Rust puts each item in a slot that takes it (fuel in the fuel slot and so on)
@@ -512,7 +527,7 @@ namespace Oxide.Plugins
         }
         private void Unload() { foreach (var p in BasePlayer.activePlayerList) Hide(p); }
 
-        private readonly Dictionary<ulong, StorageContainer> viewing = new Dictionary<ulong, StorageContainer>();
+        private readonly Dictionary<ulong, BaseEntity> viewing = new Dictionary<ulong, BaseEntity>();
         private readonly HashSet<ulong> settingsOpen = new HashSet<ulong>();
         private readonly HashSet<ulong> virt = new HashSet<ulong>();   // admins in /bsa (the example box)
         private bool IsVirt(BasePlayer p) => p != null && virt.Contains(p.userID);
@@ -532,17 +547,17 @@ namespace Oxide.Plugins
         private void AdminNote(BasePlayer p, string msg) { Puts(msg); p.ChatMessage("<color=#e0a030>[BoxSort admin]</color> " + msg); }
         private void OnLootEntity(BasePlayer p, BaseEntity e)
         {
-            var box = e as StorageContainer; if (p == null || e == null) return;
-            if (box == null) { var key = "type:" + e.GetType().Name; if (IsAdmin(p) && reported.Add(key)) AdminNote(p, $"No panel on '{e.ShortPrefabName}' ({e.GetType().Name}): it isn't a storage container"); return; }
+            var box = e; if (p == null || e == null) return;
+            if (Inv(box) == null) { var key = "type:" + e.GetType().Name; if (IsAdmin(p) && reported.Add(key)) AdminNote(p, $"No panel on '{e.ShortPrefabName}' ({e.GetType().Name}): it has no item slots"); return; }
             if (IsVirt(p)) Hide(p);   // a real box opened: the normal panel instead
             if (KindOf(box) == null)
             {   // admins: say once in the server console why a box has no panel, so it's easy to report
                 var why = WhyNot(box) ?? "turned off in /bsa"; var key = (box.ShortPrefabName ?? "?") + why;
-                if (IsAdmin(p) && reported.Add(key)) AdminNote(p, $"No panel on '{box.ShortPrefabName}' ({box.GetType().Name}, {box.inventory?.capacity ?? 0} slots): {why}");
+                if (IsAdmin(p) && reported.Add(key)) AdminNote(p, $"No panel on '{box.ShortPrefabName}' ({box.GetType().Name}, {Inv(box)?.capacity ?? 0} slots): {why}");
                 return;
             }
             if (!CanUse(p)) return;
-            viewing[p.userID] = box; NextTick(() => { StorageContainer b; if (p != null && viewing.TryGetValue(p.userID, out b) && b == box) Show(p, box); });
+            viewing[p.userID] = box; NextTick(() => { BaseEntity b; if (p != null && viewing.TryGetValue(p.userID, out b) && b == box) Show(p, box); });
         }
         private void OnLootEntityEnd(BasePlayer p, BaseCombatEntity e) { if (p != null && viewing.ContainsKey(p.userID)) Hide(p); }
         private void OnPlayerDisconnected(BasePlayer p) { if (p != null) Hide(p); }
@@ -552,7 +567,7 @@ namespace Oxide.Plugins
         private readonly HashSet<ulong> pending = new HashSet<ulong>();
         private void Changed(ItemContainer c)
         {
-            var box = c?.entityOwner as StorageContainer; if (box == null || box.net == null || viewing.Count == 0) return;
+            var box = c?.entityOwner as BaseEntity; if (box == null || box.net == null || viewing.Count == 0) return;
             var id = box.net.ID.Value; if (!pending.Add(id)) return;
             NextTick(() =>
             {
@@ -566,7 +581,7 @@ namespace Oxide.Plugins
         {
             var p = arg.Player(); if (p == null || arg.Args == null || arg.Args.Length == 0) return;
             var a = arg.Args.Select(x => x.ToString()).ToArray();
-            StorageContainer box; viewing.TryGetValue(p.userID, out box);
+            BaseEntity box; viewing.TryGetValue(p.userID, out box);
             var inVirt = IsVirt(p) && IsAdmin(p);
             if (box == null && !inVirt) return;
             if (box != null && (box.IsDestroyed || KindOf(box) == null)) { Hide(p); return; }
@@ -655,7 +670,7 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, string> img = new Dictionary<string, string>();
         private string Img(string k) { string v; return img.TryGetValue(k, out v) ? v : ""; }
         // the box's rows decide where the panel goes: Rust stacks the rows up from the bottom of the screen
-        private static int Rows(StorageContainer box) => box == null || box.inventory == null ? 8 : box.ShortPrefabName == "dropbox.deployed" ? 2 : Mathf.Clamp(Mathf.CeilToInt(box.inventory.capacity / 6f), 1, 8);
+        private static int Rows(BaseEntity box) => box == null || Inv(box) == null ? 8 : box.ShortPrefabName == "dropbox.deployed" ? 2 : Mathf.Clamp(Mathf.CeilToInt(Inv(box).capacity / 6f), 1, 8);
         private static float SlotTop(int rows) => 919 - 93 * rows;
         private static float PanelTop(int rows) => SlotTop(rows) - M - BARH;
         private static float PanelH(int rows) => 912 + M - PanelTop(rows);
@@ -765,7 +780,7 @@ namespace Oxide.Plugins
         }
 
         // the parts that never change while the box is open: the frame round the slots and the top bar
-        private void Show(BasePlayer p, StorageContainer box)
+        private void Show(BasePlayer p, BaseEntity box)
         {
             Use(p);
             CuiHelper.DestroyUi(p, UiBg); CuiHelper.DestroyUi(p, UiUnder);
@@ -817,7 +832,7 @@ namespace Oxide.Plugins
         }
 
         // the parts that change: the sort picker, SORT (grey when the box is empty), the settings icon, /bsa's X and example items
-        private void Draw(BasePlayer p, StorageContainer box, Cui into = null)
+        private void Draw(BasePlayer p, BaseEntity box, Cui into = null)
         {
             var isVirt = IsVirt(p);
             if (p == null || (box == null && !isVirt) || (box != null && box.IsDestroyed)) return;
@@ -835,7 +850,7 @@ namespace Oxide.Plugins
                 ui.Png(gb, Img("gear"), Cui.L(10, 9, 30, 29, 40, 38));
             }
             List<Fake> f = null; if (isVirt) fakes.TryGetValue(p.userID, out f);
-            var any = isVirt ? f != null && f.Any(x => x != null) : box.inventory != null && box.inventory.itemList.Count > 0;
+            var any = isVirt ? f != null && f.Any(x => x != null) : Inv(box) != null && Inv(box).itemList.Count > 0;
             float sx2 = PW - 58 - gx, sx1 = sx2 - 92;
             if (any) ui.Button(name, GREEN, P(sx1, 9 + TY, sx2, 47 + TY), T("SORT"), 18, BRIGHT, "bs sort", grad);
             else { ui.Box(name, GREY, P(sx1, 9 + TY, sx2, 47 + TY)); ui.Text(name, T("SORT"), 18, P(sx1, 9 + TY, sx2, 47 + TY), MUTED, "MiddleCenter"); }   // empty box: nothing to sort
