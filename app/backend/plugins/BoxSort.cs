@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.2")]
+    [Info("BoxSort", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.2.3")]
     [Description("Sort the items in player-placed boxes with one click: by name, category or amount, with part stacks merged")]
     public class BoxSort : RustPlugin
     {
@@ -265,7 +265,7 @@ namespace Oxide.Plugins
                     float t = 299 + 208.5f * set;
                     for (var i = 0; i < 7; i++) { float x = 1252 + 81 * i; s.Holes.Add(new[] { x, t, x + 75, t + 75 }); s.Holes.Add(new[] { x, t + 81, x + 75, t + 156 }); }
                     s.Bars.Add(new[] { 1249, t + 165, 1816, t + 199 });   // Rust's Swap bar
-                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 166, 1622, t + 198 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
+                    if (LockerEquip(e) != null) s.Buttons.Add(new object[] { new[] { 1433f, t + 168, 1622, t + 197 }, "swap " + set }); else s.Holes.Add(new[] { 1433, t + 165, 1622, t + 199 });
                 }
                 return s;
             }
