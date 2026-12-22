@@ -336,7 +336,8 @@ function listInit(n) {
     const thH = Math.min(870, Math.round(visH / H * 870));
     Object.assign(th.style, { height: (thH / 1080 * 100) + '%', bottom: ((1080 - 170 - thH) / 1080 * 100) + '%' });
     sv.onscroll = () => { const f = sv.scrollTop / (sv.scrollHeight - sv.clientHeight || 1); th.style.bottom = (1080 - (170 + f * (870 - thH) + thH)) / 1080 * 100 + '%'; };
-    if (page === 'console' && O.has('AUTO SCROLL')) { sv.scrollTop = 1e6; setTimeout(() => sv.scrollTop = 1e6, 120); }
+    requestAnimationFrame(() => sv.onscroll && sv.onscroll());   // keep the scroll bar where the list really is (scrolling by code doesn't always fire a scroll event)
+    if (page === 'console' && O.has('AUTO SCROLL')) { sv.scrollTop = 1e6; setTimeout(() => { sv.scrollTop = 1e6; sv.onscroll && sv.onscroll(); }, 120); }
     if (!msg) { msg = document.createElement('div'); sv.appendChild(msg); msg.style.cssText = `position:absolute;left:0;right:0;top:40px;text-align:center;font:400 20px 'Roboto Condensed';color:${rgba(COL.MUTED)};pointer-events:none;white-space:pre-line`; }
     msg.textContent = off ? `${s.name} is stopped.\nStart it from HOME to see who's on.` : vis.length ? '' : (F.size || q) ? 'Nothing matches these filters.' : page === 'players' ? 'Nobody is on ' + s.name + ' yet.' : 'Nothing here yet.';
   }

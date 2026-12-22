@@ -607,7 +607,8 @@ async function listInit(n) {
     const visH = sv.clientHeight || 760, thH = Math.min(870, Math.round(visH / H * 870));
     Object.assign(th.style, { height: (thH / 1080 * 100) + '%', bottom: ((1080 - 170 - thH) / 1080 * 100) + '%' });
     sv.onscroll = () => { const f = sv.scrollTop / (sv.scrollHeight - sv.clientHeight || 1); th.style.bottom = (1080 - (170 + f * (870 - thH) + thH)) / 1080 * 100 + '%'; };
-    if (page === 'console' && optOn(page, 'AUTO SCROLL') && (wasEnd || !layout.done) && !String(getSelection()).trim()) { sv.scrollTop = 1e7; setTimeout(() => sv.scrollTop = 1e7, 120); }
+    requestAnimationFrame(() => sv.onscroll && sv.onscroll());   // keep the scroll bar where the list really is (scrolling by code doesn't always fire a scroll event)
+    if (page === 'console' && optOn(page, 'AUTO SCROLL') && (wasEnd || !layout.done) && !String(getSelection()).trim()) { sv.scrollTop = 1e7; setTimeout(() => { sv.scrollTop = 1e7; sv.onscroll && sv.onscroll(); }, 120); }
     layout.done = true;
     // filter counts
     Object.keys(n).filter(k => k.startsWith('@SM.Filt.')).forEach(k => { const lbl = k.slice(9), cnt = dtx(n[k])[1]; if (cnt) cnt.textContent = lbl === 'ALL OUTPUT' ? rows.length : FMAP[page][lbl] ? rows.filter(FMAP[page][lbl]).length : ''; });
