@@ -53,8 +53,8 @@ def shell(ACTIVE, setup=False):
         {"type": "UnityEngine.UI.Text", "text": "<size=8><color=#f2f2f2>RUNNING</color></size>  2 / 3", "fontSize": 16,
          "font": "robotocondensed-bold.ttf", "align": "MiddleRight", "color": TEXT}, rect(1300, 0, 1624, 70)]})
     button(ROOT, GREY, rect(1640, 15, 1680, 55), "?", 18)
-    panel(ROOT, "1 1 1 0.12", rect(1700, 15, 1702.5, 55))
-    gb = button(ROOT, GREEN, rect(1721, 15, 1761, 55), "", 18, TEXT, "sm.tab settings")
+    gb = button(ROOT, GREEN, rect(1687, 15, 1727, 55), "", 18, TEXT, "sm.tab settings")   # right next to the ?
+    panel(ROOT, "1 1 1 0.12", rect(1746, 15, 1748.5, 55))
     els.append({"name": "SM.Gear", "parent": gb, "components": [
         {"type": "UnityEngine.UI.RawImage", "png": "{GEAR_ID}", "color": "1 1 1 1"}, local(10, 10, 30, 30, 40, 40)]})
     button(ROOT, GREY, rect(1768, 15, 1808, 55), "_", 18, WHITE, "rs.min")   # minimise to the taskbar

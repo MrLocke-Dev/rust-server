@@ -213,10 +213,17 @@ function addLines(s, arr) {
 const tnow = () => new Date().toTimeString().slice(0, 8);
 function kindOf(l) {
   if (/\[(TEAM )?CHAT\]|^\[CHAT/i.test(l)) return 'CHAT';
-  if (/exception|error/i.test(l)) return 'ERROR';
+  if (/exception|error|failed (?:to )?(?:compil|load|call|initiali)|unable to (?:load|compile)/i.test(l)) return 'ERROR';
   if (/warn/i.test(l)) return 'WARNING';
   if (/^\[(Oxide|Carbon)\]|Loaded plugin|Unloaded plugin/i.test(l)) return 'PLUGIN';
   return 'SERVER';
+}
+// which plugin a log line blames, for Oxide and Carbon errors (compile, load, hook, timer...)
+function pluginOf(l) {
+  const m = l.match(/Error while compiling:?\s+'?([A-Za-z0-9_]+)/i) || l.match(/Failed (?:compiling|to compile)\s+'?([A-Za-z0-9_]+)/i)
+    || l.match(/(?:in|on|from) plugin '([A-Za-z0-9_ ]+?)(?: v[\d.]+)?'/i) || l.match(/Failed to (?:initiali[sz]e|load|unload) plugin '?([A-Za-z0-9_]+)/i)
+    || l.match(/(?:Unable to|Failed to) (?:load|compile)\W+([A-Za-z0-9_]+)/i) || l.match(/\(([A-Za-z0-9_]+) v[\d.]+\)/);
+  return m ? m[1].replace(/\.cs$/, '').replace(/\s+/g, '') : null;
 }
 const sysLine = (s, t, k = 'SERVER') => addLines(s, [[tnow(), t, k]]);
 async function start(id) {
@@ -274,7 +281,13 @@ function tail(s, file) {
       l = l.trim(); if (!l || /^\(Filename:|^UnityEngine\.|^\s*at /.test(l)) continue;
       out.push([tnow(), l, kindOf(l)]);
       if (/Server startup complete/i.test(l)) { r.status = 'RUNNING'; push(); connectRcon(s); notify(s.name + ' is running', 'Players can join on port ' + s.cfg.port); hook('started', s); }
-      const pe = l.match(/(?:Error while compiling|Failed to (?:load|compile)|Unable to (?:load|compile))\W+([A-Za-z0-9_]+)/i); if (pe) r.errors.add(pe[1].replace(/\.cs$/, ''));
+      if (out[out.length - 1][2] === 'ERROR') {   // plugin errors: mark the plugin, tell the user (once a minute per plugin)
+        const pn = pluginOf(l);
+        if (pn) {
+          r.errors.add(pn); const et = r.errT || (r.errT = {});
+          if (!et[pn] || Date.now() - et[pn] > 60000) { et[pn] = Date.now(); notify(s.name + ': ' + pn + ' has an error', l.slice(0, 220)); emit({ type: 'pluginError', id: s.id, plugin: pn, text: l }); }
+        }
+      }
     }
     if (out.length) addLines(s, out.slice(-400));
   }, 700);

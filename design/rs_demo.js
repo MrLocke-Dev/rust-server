@@ -104,6 +104,38 @@ function fontFix() {
 new MutationObserver(() => { if (fontFix.q) return; fontFix.q = requestAnimationFrame(() => { fontFix.q = 0; fontFix(); }); }).observe(document.getElementById('ui'), { childList: true, subtree: true });
 addEventListener('resize', () => setTimeout(fontFix, 50));
 
+const conPill = st => (typeof STC !== 'undefined' && STC[st]) || (st === 'RCON' ? [COL.GREEN, COL.GREENTX] : st === 'ERROR' ? [COL.DRED, COL.REDTX] : st === 'WARNING' ? [COL.WARN, COL.WARNTX] : st === 'CHAT' ? ['0.25 0.29 0.34 1', COL.PILLTX] : [COL.PILL, COL.PILLTX]);
+// one console line: time, text (wraps, selectable), type pill. Right-click copies the selection, or the line if nothing is selected.
+function conRow(r, tpl) {
+  const el = document.createElement('div'); el.dataset.row = '1';
+  el.style.cssText = `position:relative;display:flex;align-items:flex-start;min-height:44px;margin-bottom:2px;background:${tpl.style.background || 'rgb(26,31,32)'};pointer-events:auto`;
+  const t = document.createElement('div'); t.textContent = r.time;
+  t.style.cssText = `flex:none;width:118px;padding:11px 0 0 40px;box-sizing:content-box;font:400 18.75px/23px 'Roboto Condensed';color:${rgba(COL.MUTED)};user-select:text;cursor:text`;
+  const m = document.createElement('div'); m.textContent = r.name;
+  m.style.cssText = `flex:1;min-width:0;padding:11px 16px 10px 0;font:400 20px/23px 'Roboto Condensed';white-space:pre-wrap;word-break:break-word;user-select:text;cursor:text;color:${rgba(r.status === 'ERROR' ? '0.95 0.55 0.45 1' : r.status === 'WARNING' ? '0.98 0.85 0.55 1' : r.status === 'RCON' ? COL.GREENTX : COL.TEXT)}`;
+  const pw = document.createElement('div'); pw.style.cssText = 'flex:none;width:132px;padding-top:13px;display:flex;justify-content:flex-start';
+  const p = document.createElement('div'); p.textContent = r.status; const c = conPill(r.status);
+  p.style.cssText = `font:700 13.75px/18px 'Roboto Condensed';padding:0 7px;background:${rgba(c[0])};color:${rgba(c[1])};user-select:none`;
+  pw.appendChild(p); el.append(t, m, pw);
+  el.oncontextmenu = e => { e.preventDefault(); const sel = String(getSelection()).trim(), txt = sel || r.time + '  ' + r.name;
+    navigator.clipboard.writeText(txt).then(() => toast(sel ? 'Copied the selected text' : 'Copied the line')).catch(() => {}); };
+  return el;
+}
+// newest lines are at the bottom, so the list fades out at the TOP (under the TIME / OUTPUT header) instead of the bottom
+function conFade(sv, inner) {
+  sv._fade = sv._fade || true;   // stops the shared bottom fade being added
+  if (sv._topFade) return;
+  const f = document.createElement('div');
+  f.style.cssText = 'position:sticky;top:0;height:72px;margin-bottom:-72px;z-index:2;pointer-events:none;background:linear-gradient(to top,rgba(21,21,21,0),rgba(21,21,21,1))';
+  sv.insertBefore(f, sv.firstChild); sv._topFade = f;
+  inner.style.paddingTop = '56px'; inner.style.paddingBottom = '6px'; inner.style.boxSizing = 'border-box';
+}
+// Ctrl+C / Ctrl+A in the console: copy what's selected; select all the visible output
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || cur !== 'console' || /INPUT|TEXTAREA/.test((document.activeElement || {}).tagName)) return;
+  if (e.key === 'c') { const sel = String(getSelection()); if (sel.trim()) { e.preventDefault(); navigator.clipboard.writeText(sel).then(() => toast('Copied')).catch(() => {}); } }
+  if (e.key === 'a') { const l = document.querySelector('#ui .sv [data-row]'); if (l) { e.preventDefault(); const rg = document.createRange(); rg.selectNodeContents(l.parentElement); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); } }
+});
 // ---------- server tabs (sub bar) ----------
 function subInit(n) {
   SV.forEach((s, i) => {
@@ -252,8 +284,10 @@ function listInit(n) {
   let rows;
   if (page === 'console') {
     const base = n['@SM.LRow.0']; rows = [];
-    m.lines.forEach((l, i) => { const el = n['@SM.LRow.' + i]; if (D.cleared) { el.remove(); return; } rows.push({ name: l[1], status: l[2], tags: [], el }); });
-    D.extra.forEach(l => { const c = base.cloneNode(true); inner.appendChild(c); conLine(c, l); rows.push({ name: l[1], status: l[2], tags: [], el: c }); });
+    const add = l => { const r = { time: l[0], name: l[1], status: l[2], tags: [] }; r.el = conRow(r, base); inner.appendChild(r.el); rows.push(r); };
+    if (!D.cleared) m.lines.forEach(add);
+    D.extra.forEach(add);
+    m.lines.forEach((l, i) => { const el = n['@SM.LRow.' + i]; if (el) el.remove(); });
   } else rows = m.rows.map((r, i) => Object.assign({}, r, (D[page] || {})[i] || {}, { i, el: n['@SM.LRow.' + i] }));
   rows.forEach(r => r.el.dataset.row = '1');
   // filters + options in the side panel
@@ -287,13 +321,17 @@ function listInit(n) {
       if (F.size && !(page === 'console' && F.has('ALL OUTPUT')) && ![...F].some(f => FMAP[page][f] && FMAP[page][f](r))) return false;
       return true;
     });
-    if (page === 'console') rows.forEach(r => { const t = dtx(r.el)[0]; if (t) t.style.visibility = O.has('SHOW TIMES') ? '' : 'hidden'; });
+    if (page === 'console') rows.forEach(r => { const t = r.el.firstChild; if (t) t.style.visibility = O.has('SHOW TIMES') ? '' : 'hidden'; });
     if (page === 'players') rows.forEach(r => { const t = dtx(r.el)[1]; if (t && /^\d{17}$/.test(t.textContent)) t.style.visibility = O.has('SHOW STEAM IDS') ? '' : 'hidden'; });
     if (page === 'plugins') rows.forEach(r => { const p = [...r.el.children].filter(x => !x.classList.contains('tx') && !x.classList.contains('btn'))[1]; if (p) p.style.visibility = O.has('SHOW AUTHOR') ? '' : 'hidden'; });
-    const step = page === 'console' ? 46 : m.rh, rh = step - 2, H = Math.max(vis.length * step, 1);
-    inner.style.height = H + 'px';
-    rows.forEach(r => r.el.style.display = 'none');
-    vis.forEach((r, k) => Object.assign(r.el.style, { display: '', bottom: ((H - k * step - rh) / H * 100) + '%', height: (rh / H * 100) + '%' }));
+    const step = m.rh, rh = step - 2; let H;
+    if (page === 'console') { rows.forEach(r => r.el.style.display = 'none'); vis.forEach(r => r.el.style.display = 'flex'); inner.style.height = 'auto'; H = Math.max(inner.offsetHeight, 1); }
+    else {
+      H = Math.max(vis.length * step, 1);
+      inner.style.height = H + 'px';
+      rows.forEach(r => r.el.style.display = 'none');
+      vis.forEach((r, k) => Object.assign(r.el.style, { display: '', bottom: ((H - k * step - rh) / H * 100) + '%', height: (rh / H * 100) + '%' }));
+    }
     const sv = n['@SM.List'], th = n['@SM.Thumb'], visH = sv.clientHeight || (page === 'console' ? 762 : 818);
     const thH = Math.min(870, Math.round(visH / H * 870));
     Object.assign(th.style, { height: (thH / 1080 * 100) + '%', bottom: ((1080 - 170 - thH) / 1080 * 100) + '%' });
@@ -318,7 +356,7 @@ function listInit(n) {
     else if (c === 'rs.gold') b.onclick = () => gold(page);
     else if (c.startsWith('rs.gear ')) b.onclick = () => gearOf(page, rows[+c.slice(8)]);
   });
-  if (page === 'console') consoleInit(n);
+  if (page === 'console') { consoleInit(n); conFade(n['@SM.List'], inner); }
 }
 function paintRow(page, r, O, n) {
   const st = n['@SM.LStat.' + r.i];

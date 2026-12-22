@@ -1,7 +1,7 @@
 {
  "name": "rust-server",
  "productName": "Rust Server",
- "version": "0.2.2",
+ "version": "0.2.3",
  "description": "Run Rust dedicated servers on your PC",
  "author": "BottleOfLean",
  "main": "main.js",
@@ -45,7 +45,7 @@
  "devDependencies": {
   "electron": "^33.4.11",
   "electron-builder": "^25.1.8",
-  "resedit": "^2"
+  "resedit": "^2.0.3"
  },
  "dependencies": {
   "adm-zip": "^0.5",

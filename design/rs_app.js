@@ -26,8 +26,9 @@ API.on(m => {
     if (before !== after && !cur.startsWith('setup') && !cur.startsWith('settings')) { clearTimeout(rT); rT = setTimeout(render, 60); }
     else if (cur === 'home') { clearTimeout(rT); rT = setTimeout(render, 60); }
   }
-  else if (m.type === 'log') { (LINES[m.id] || (LINES[m.id] = [])).push(...m.lines); if (LINES[m.id].length > 1500) LINES[m.id].splice(0, LINES[m.id].length - 1500);
+  else if (m.type === 'log') { if (LINES[m.id]) { LINES[m.id].push(...m.lines); if (LINES[m.id].length > 1500) LINES[m.id].splice(0, LINES[m.id].length - 1500); }   // only once the full history is loaded
     if (cur === 'console' && SRV() && SRV().id === m.id && window._conAdd) window._conAdd(m.lines); }
+  else if (m.type === 'pluginError') { const sv = (D.servers || []).find(x => x.id === m.id); toast((sv ? sv.name + ': ' : '') + m.plugin + ' has an error. See CONSOLE > ERRORS.'); if (cur === 'plugins' && SRV() && SRV().id === m.id) { clearTimeout(rT); rT = setTimeout(render, 300); } }
   else if (m.type === 'install') { if (window._instLine) window._instLine(m.text, m.pct); }
   else if (m.type === 'progress') { PROG[m.id] = m; if (window._prog) window._prog(m); }
   else if (m.type === 'close') closeAsk();
@@ -227,9 +228,9 @@ async function listInit(n) {
   msg.style.cssText = `position:absolute;left:0;right:0;top:40px;text-align:center;font:400 20px 'Roboto Condensed';color:${rgba(COL.MUTED)};pointer-events:none;white-space:pre-line`;
   let rows = [];
   const fill = r => {
+    if (page === 'console') { r.el = conRow(r, tpl); inner.appendChild(r.el); return; }
     const el = tpl.cloneNode(true); inner.appendChild(el); r.el = el; el.dataset.row = '1';
     const kids = [...el.children], tx = dtx(el);
-    if (page === 'console') { conLine(el, [r.time, r.name, r.status]); return; }
     tx[0].textContent = r.name;
     tx[tx.length - 2].textContent = r.c3; tx[tx.length - 1].textContent = r.c4;
     const st = kids[stIdx], c = STC[r.status] || [COL.PILL, COL.PILLTX]; dtx(st)[0].textContent = r.status; st.style.background = rgba(c[0]); dtx(st)[0].style.color = rgba(c[1]);
@@ -251,17 +252,25 @@ async function listInit(n) {
       if (F.size && !(page === 'console' && F.has('ALL OUTPUT')) && ![...F].some(f => FMAP[page][f] && FMAP[page][f](r))) return false;
       return true;
     });
-    if (page === 'console') rows.forEach(r => { const t = dtx(r.el)[0]; if (t) t.style.visibility = optOn(page, 'SHOW TIMES') ? '' : 'hidden'; });
+    if (page === 'console') rows.forEach(r => { const t = r.el.firstChild; if (t) t.style.visibility = optOn(page, 'SHOW TIMES') ? '' : 'hidden'; });
     if (page === 'players') rows.forEach(r => { const t = dtx(r.el)[1]; if (t) t.style.visibility = optOn(page, 'SHOW STEAM IDS') ? '' : 'hidden'; });
     if (page === 'plugins') rows.forEach(r => { const p = [...r.el.children].filter((x, i) => !x.classList.contains('tx') && !x.classList.contains('btn'))[1]; if (p) p.style.visibility = optOn(page, 'SHOW AUTHOR') ? '' : 'hidden'; });
-    const H = Math.max(vis.length * step, 1);
-    inner.style.height = H + 'px';
-    rows.forEach(r => r.el.style.display = 'none');
-    vis.forEach((r, k) => Object.assign(r.el.style, { display: '', bottom: ((H - k * step - rh) / H * 100) + '%', height: (rh / H * 100) + '%' }));
+    const wasEnd = sv.scrollHeight - sv.scrollTop - sv.clientHeight < 90;   // console: only follow new lines if you were already at the bottom
+    let H;
+    if (page === 'console') {   // console lines flow and wrap, so long errors never overlap and text can be selected across lines
+      rows.forEach(r => r.el.style.display = 'none'); vis.forEach(r => r.el.style.display = 'flex');
+      inner.style.height = 'auto'; H = Math.max(inner.offsetHeight, 1);
+    } else {
+      H = Math.max(vis.length * step, 1);
+      inner.style.height = H + 'px';
+      rows.forEach(r => r.el.style.display = 'none');
+      vis.forEach((r, k) => Object.assign(r.el.style, { display: '', bottom: ((H - k * step - rh) / H * 100) + '%', height: (rh / H * 100) + '%' }));
+    }
     const visH = sv.clientHeight || 760, thH = Math.min(870, Math.round(visH / H * 870));
     Object.assign(th.style, { height: (thH / 1080 * 100) + '%', bottom: ((1080 - 170 - thH) / 1080 * 100) + '%' });
     sv.onscroll = () => { const f = sv.scrollTop / (sv.scrollHeight - sv.clientHeight || 1); th.style.bottom = (1080 - (170 + f * (870 - thH) + thH)) / 1080 * 100 + '%'; };
-    if (page === 'console' && optOn(page, 'AUTO SCROLL')) { sv.scrollTop = 1e7; setTimeout(() => sv.scrollTop = 1e7, 120); }
+    if (page === 'console' && optOn(page, 'AUTO SCROLL') && (wasEnd || !layout.done) && !String(getSelection()).trim()) { sv.scrollTop = 1e7; setTimeout(() => sv.scrollTop = 1e7, 120); }
+    layout.done = true;
     // filter counts
     Object.keys(n).filter(k => k.startsWith('@SM.Filt.')).forEach(k => { const lbl = k.slice(9), cnt = dtx(n[k])[1]; if (cnt) cnt.textContent = lbl === 'ALL OUTPUT' ? rows.length : FMAP[page][lbl] ? rows.filter(FMAP[page][lbl]).length : ''; });
     const off = s && page === 'players' && s.status !== 'RUNNING';
@@ -274,7 +283,7 @@ async function listInit(n) {
     else if (c === 'rs.b2') b.onclick = () => side2(page, s);
     else if (c === 'rs.gold') b.onclick = () => gold(page, s);
   });
-  if (page === 'console') consoleInit(n, s);
+  if (page === 'console') { consoleInit(n, s); conFade(sv, inner); }
   if (!s) return layout();
   const data = await pageData(page, s).catch(() => []);
   if (cur !== page) return;
