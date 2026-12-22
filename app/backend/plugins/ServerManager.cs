@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.1")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.2")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -181,6 +181,9 @@ namespace Oxide.Plugins
             public Dictionary<string, List<string>> PermSnapshot = new Dictionary<string, List<string>>();   // every group's permissions when Server Manager was first installed (RESET ALL)
             public List<string> DisabledPlugins = new List<string>();
             public List<string> GroupOrder = new List<string>();
+            public Dictionary<string, LootTable> Loot = new Dictionary<string, LootTable>();   // SERVER > LOOT: your table per container
+            public Dictionary<string, float> Gather = new Dictionary<string, float>();        // SERVER > RESOURCES: "source|item" -> multiplier
+            public bool LootRefill = true, GatherBonus = true;
             public float DayLength, NightLength;   // real minutes of day / night; 0 = Rust's normal cycle   // order groups were added in, so new ones go on the right
         }
         private StoredData data = new StoredData();
@@ -441,7 +444,7 @@ namespace Oxide.Plugins
                     for (var i = 0; i < 3 && i < cv.Length; i++) { float f; if (float.TryParse(cv[i], NumberStyles.Float, CultureInfo.InvariantCulture, out f)) mx = Mathf.Max(mx, f); }
                     var k = Mathf.Clamp((mx * 1.25f + 0.10f) / Mathf.Max(mx, 0.02f), 1.25f, 5f);   // Unity allows a multiplier of 1 to 5
                     // Unity multiplies the alpha too, so every state's alpha is 1/k: see-through buttons stay see-through
-                    Func<float, string> g = v => Fm(v) + " " + Fm(v) + " " + Fm(v) + " " + Fm(1f / k);
+                    Func<float, string> g = q => Fm(q) + " " + Fm(q) + " " + Fm(q) + " " + Fm(1f / k);
                     b["normalColor"] = g(1f / k); b["selectedColor"] = g(1f / k);
                     b["highlightedColor"] = g(1f); b["pressedColor"] = g(0.85f); b["colorMultiplier"] = k;
                     if (mx < 0.05f && alpha < 1f)
@@ -827,6 +830,8 @@ namespace Oxide.Plugins
             public List<Row> Rows = new List<Row>();
             public int BadgeW = 76;
             public bool Items;                                               // ITEMS layout (icons, amount, star, +)
+            public string Kind;                                              // "loot" / "resources": SERVER sub pages (categories on the left, pickers in the rows)
+            public List<string> Cats = new List<string>();
             public string Empty = "Nothing to show";
         }
 
@@ -859,12 +864,13 @@ namespace Oxide.Plugins
             var sub = s.Sub ?? spec.Subs.FirstOrDefault()?[0];
             if (sub != null && !(spec.Page == "permissions")) rows = rows.Where(r => r.Subs.Contains(sub)
                 || (sub == "ONLINE" && Opt(s, "players", "SHOW SLEEPERS", CB("show_sleepers")) && r.Subs.Contains("SLEEPERS")));
-            if (spec.Items && !string.IsNullOrEmpty(s.Cat)) rows = rows.Where(r => r.Status == s.Cat);
+            if ((spec.Items || spec.Kind != null) && !string.IsNullOrEmpty(s.Cat)) rows = rows.Where(r => r.Status == s.Cat);
             if (s.Filters.Count > 0 && !spec.Items) rows = rows.Where(r => r.Filters.Overlaps(s.Filters));
-            if (!string.IsNullOrEmpty(s.Search)) rows = rows.Where(r => SearchRank(s.Search, r.Name, spec.Items ? r.Short : r.Sid) < 99);
+            if (!string.IsNullOrEmpty(s.Search)) rows = rows.Where(r => SearchRank(s.Search, r.Name, spec.Items ? r.Short : r.Sid) < 99 || (spec.Kind != null && SearchRank(s.Search, r.C4, r.Status) < 99));
             foreach (var o in spec.Options)
             {
-                var on = Opt(s, spec.Page, o[0], o[1] == "1");
+                var on = spec.Kind != null ? KindOpt(s, spec, o[0]) : Opt(s, spec.Page, o[0], o[1] == "1");
+                if (spec.Kind == "resources" && o[0] == "CHANGED ONLY") { if (on) rows = rows.Where(r => r.C3 != "x1"); continue; }
                 if (o[0] == "SHOW DISABLED" && !on) rows = rows.Where(r => r.Status != "DISABLED");
                 if (o[0] == "GRANTED ONLY" && on) rows = rows.Where(r => r.Status == "GRANTED");
                 if (o[0] == "REVOKED ONLY" && on) rows = rows.Where(r => r.Status != "GRANTED");
@@ -968,6 +974,7 @@ namespace Oxide.Plugins
             if (Img("grad_side") != "") ui.Png(P, Img("grad_side"), Ui.R(0, 132, 400, H), null, SideTint());
             if (Img("grad_left") != "") ui.Png(P, Img("grad_left"), Ui.R(400, 132, 430, H), null, "0 0 0 0.6");   // short dark fade from the panel's right edge into the page
             if (spec.Items) ItemsSidebar(ui, s, spec);
+            else if (spec.Kind != null) KindSidebar(ui, s, spec, P);
             else
             {
                 // when the filters + options don't fit above the buttons, they go in a scroll area with Rust's bottom fade
@@ -1019,6 +1026,13 @@ namespace Oxide.Plugins
         {
             var P = "SM.S.Head." + buildPage; ui.Container(UiPage, Ui.Full, P);
             var hd = ui.Panel(P, HEADER, Ui.R(440, 170, 1856, 220));
+            if (spec.Kind != null)
+            {
+                var kc = spec.Kind == "loot" ? new[] { new float[] { 81, 600, 0 }, new float[] { 640, 780, 1 }, new float[] { 840, 1000, 1 }, new float[] { 1030, 1170, 1 }, new float[] { 1190, 1330, 1 } }
+                    : new[] { new float[] { 81, 600, 0 }, new float[] { 640, 980, 0 }, new float[] { 1000, 1140, 1 }, new float[] { 1190, 1350, 1 } };
+                for (var i = 0; i < kc.Length && i < spec.Columns.Length; i++) ui.Text(hd, spec.Columns[i], 14, Ui.L(kc[i][0], 0, kc[i][1], 50, 1416, 50), kc[i][2] > 0 ? "MiddleCenter" : "MiddleLeft", PILLTX);
+                return;
+            }
             var cols = new[] { new float[] { 81, 600 }, new float[] { 941, 1060 }, new float[] { 1138, 1230 }, new float[] { 1284, 1400 } };
             for (var i = 0; i < 4; i++)
             {
@@ -1041,7 +1055,7 @@ namespace Oxide.Plugins
             var TW = 1416f * (1904f - Hx(440)) / (Hx(1856) - Hx(440));
             var sv = ui.Scroll(P, Ui.R(Hx(440), 222, 1904, 1040, true), CH, "SM.List", Accent());
             if (fades && Img("fade_down") != "") ui.Png(P, Img("fade_down"), Ui.R(Hx(440), 968, Hx(1856), 1040, true), null, "0.078 0.078 0.078 1", false);   // same fade as the side panels
-            var showSid = Opt(s, spec.Page, spec.Items ? "SHOW SHORTNAMES" : "SHOW STEAM IDS", spec.Page == "players" ? CB("show_steam_ids") : true);
+            var showSid = Opt(s, spec.Page, spec.Items || spec.Kind != null ? "SHOW SHORTNAMES" : "SHOW STEAM IDS", spec.Page == "players" ? CB("show_steam_ids") : true);
             var hookTimes = CB("show_hook_times");
             float ry = 0; var k = 0;
             foreach (var r in rows)
@@ -1049,7 +1063,8 @@ namespace Oxide.Plugins
                 // Rust's server list: see-through rows, alternating light/dark, split by a thin lighter line along each row's top
                 var bg = r.Hi ? SIDEBAR : (k % 2 == 0 ? LROWA : LROWB);
                 ui.Panel(sv, ROWLINE, Ui.L(0, ry, 1416, ry + 2, TW, CH));
-                var rr = ui.Panel(sv, bg, Ui.L(0, ry + 2, 1416, ry + 72, TW, CH), spec.Items ? "SM.Row." + r.Id : null);
+                var rr = ui.Panel(sv, bg, Ui.L(0, ry + 2, 1416, ry + 72, TW, CH), spec.Items || spec.Kind != null ? "SM.Row." + r.Id : null);
+                if (spec.Kind != null) { KindRow(ui, spec, r, rr, showSid); ry += 72; k++; continue; }
                 var st = StatusStyle(r.Status);
                 if (spec.Items) ui.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
                 else ui.Panel(rr, st[2], Ui.L(40, 29, 52, 41, 1416, 70));
@@ -1626,6 +1641,9 @@ namespace Oxide.Plugins
 
         private ListSpec SpecServer(UiState s)
         {
+            var subs = new List<string[]> { new[] { "SETTINGS", Convars.Length.ToString() }, new[] { "LOOT", LootKinds.Length.ToString() }, new[] { "RESOURCES", ResRows.Length.ToString() } };
+            if (s.Sub == "LOOT") return SpecLoot(s, subs);
+            if (s.Sub == "RESOURCES") return SpecResources(s, subs);
             var spec = new ListSpec { Page = "server", Yellow = "RESET ALL", YellowCmd = "sm srv resetall", FilterTitle = "CATEGORY",
                 Columns = new[] { "SETTING", "STATUS", "VALUE", "DEFAULT" } };
             spec.Sorts.AddRange(new[] { "CHANGED", "NAME", "CATEGORY" });
@@ -1639,7 +1657,7 @@ namespace Oxide.Plugins
                 r.Sort["CHANGED"] = val == orig ? 1 : 0; r.Sort["NAME"] = c[0]; r.Sort["CATEGORY"] = c[1];
                 spec.Rows.Add(r);
             }
-            spec.Subs.Add(new[] { "SETTINGS", spec.Rows.Count.ToString() });
+            spec.Subs = subs;
             foreach (var g in spec.Rows.SelectMany(r => r.Filters).GroupBy(a => a))
                 spec.Filters.Add(new[] { g.Key, g.Count().ToString() });
             spec.Options.Add(new[] { "CHANGED ONLY", "0" });
@@ -1900,7 +1918,7 @@ namespace Oxide.Plugins
 
         // level 3 = opening (everything), 2 = look changed (menu box), 1 = new page (its two tabs + page), 0 = same page:
         // mask picks which sections of the page to replace (0 = the whole page)
-        private static readonly HashSet<string> DataCommands = new HashSet<string> { "p", "pl", "perm", "srv", "adm", "rep", "broadcast_send", "give_custom", "give", "fav", "saction", "qa" };
+        private static readonly HashSet<string> DataCommands = new HashSet<string> { "p", "pl", "perm", "srv", "adm", "rep", "broadcast_send", "give_custom", "give", "fav", "saction", "qa", "loot", "gath" };
         private static readonly string[] AllPages = { "home", "players", "items", "plugins", "permissions", "server", "admin", "settings" };
 
         // level 3 = opening (builds every page once), 2 = look changed (rebuilds the menu box and every page),
@@ -2257,13 +2275,15 @@ namespace Oxide.Plugins
                         s.Page = a[1]; s.Sub = null; s.SubStart = 0; s.Cat = null; s.Filters.Clear(); s.Search = ""; s.Modal = null; s.SettingsInfo = null;
                         s.Sort = s.Page == "players" ? CI("default_sort") : 0; level = 1; break;
                     case "sub":
-                        s.Sub = s.Page == "permissions" ? rest : UnArg(rest); mask = SEC_ALL; break;
+                        s.Sub = s.Page == "permissions" ? rest : UnArg(rest);
+                        if (s.Page == "server") { s.Cat = null; s.Search = ""; s.Sort = 0; s.Filters.Clear(); }   // SETTINGS / LOOT / RESOURCES are different lists
+                        mask = SEC_ALL; break;
                     case "newgroup":
                         Pop(p, new Modal { Kicker = "PERMISSIONS", Title = "New group", Sub = "Name the new permission group. It starts with no permissions.", HasInput = true, InputHint = "e.g. builders", Actions = { new[] { "Create group", "primary", "sm perm newgroup" } } }); return;
                     case "cat":
                         {
                             var prevCat = string.IsNullOrEmpty(s.Cat) ? "ALL" : s.Cat;
-                            s.Cat = a[1] == "ALL" || s.Cat == a[1] ? null : a[1];
+                            var cv = UnArg(rest); s.Cat = cv == "ALL" || s.Cat == cv ? null : cv;
                             var newCat = string.IsNullOrEmpty(s.Cat) ? "ALL" : s.Cat;
                             if (s.Page != "items") { mask = SEC_LEFT | SEC_LIST; break; }
                             // only the old and new category buttons (plus SORT BY when it switches to/from NAME) and the item list change
@@ -2281,6 +2301,15 @@ namespace Oxide.Plugins
                     case "filt": var f = UnArg(rest); if (!s.Filters.Remove(f)) s.Filters.Add(f); mask = SEC_LEFT | SEC_LIST; break;
                     case "opt":
                         var o = UnArg(rest); var spec0 = SpecFor(p, s);
+                        if (spec0 != null && spec0.Kind != null && (o == "CUSTOM LOOT" || o == "REFILL ON SAVE" || o == "INCLUDE BONUS HITS"))
+                        {   // server settings, not just how the list looks
+                            if (o == "CUSTOM LOOT") { if (string.IsNullOrEmpty(s.Cat)) { Msg(p, Cm("Pick a container on the left first.")); return; }
+                                if (LootCustom(s.Cat)) data.Loot[s.Cat].Custom = false; else EditTable(s.Cat);
+                                LootChanged(s.Cat); Msg(p, Cm(LootCustom(s.Cat) ? "The {box} now uses your custom loot." : "The {box} is back to Rust's own loot.", "box", s.Cat.ToLower())); }
+                            else if (o == "REFILL ON SAVE") { data.LootRefill = !data.LootRefill; SaveData(); }
+                            else { data.GatherBonus = !data.GatherBonus; SaveData(); }
+                            mask = SEC_LEFT | SEC_LIST; break;
+                        }
                         var def = spec0?.Options.FirstOrDefault(x => x[0] == o); var cur = Opt(s, s.Page, o, def == null ? s.Page == "items" : def[1] == "1");
                         SetOpt(s, s.Page, o, !cur); mask = SEC_LEFT | SEC_LIST; break;
                     case "sort":
@@ -2330,6 +2359,8 @@ namespace Oxide.Plugins
                     case "pl": PluginAction(p, s, a[1], a.Length > 2 ? a[2] : ""); break;
                     case "perm": PermAction(p, s, a[1], a.Length > 2 ? a[2] : ""); break;
                     case "srv": ServerAction(p, s, a[1], a.Length > 2 ? a[2] : ""); break;
+                    case "loot": if (LootAction(p, s, a)) return; mask = SEC_SUBS | SEC_LEFT | SEC_LIST; break;
+                    case "gath": if (GatherAction(p, s, a)) return; mask = SEC_LEFT | SEC_LIST; break;
                     case "adm": AdminAction(p, s, a[1], a.Length > 2 ? a[2] : ""); break;
                     case "amt":
                         { var def2 = ItemManager.FindItemDefinition(a[1]); if (def2 == null) return; int cur2;
@@ -2929,6 +2960,468 @@ namespace Oxide.Plugins
                 webrequest.Enqueue(hook, JsonConvert.SerializeObject(new { content = $"**Report:** {reporter?.displayName} reported {targetName} ({type}): {message}" }),
                     (code, resp) => { }, this, Oxide.Core.Libraries.RequestMethod.POST, new Dictionary<string, string> { ["Content-Type"] = "application/json" });
         }
+
+        #endregion
+
+        #region SERVER > LOOT and SERVER > RESOURCES
+
+        // ---- data (saved with the rest of Server Manager's data) ----
+        private class LootEntry { public string Short; public int Chance, Min, Max; }
+        private class LootTable { public bool Custom; public List<LootEntry> Items = new List<LootEntry>(); }
+
+        // container label -> Rust prefab short names
+        private static readonly string[][] LootKinds =
+        {
+            new[] { "WOODEN CRATE", "crate_normal_2" },
+            new[] { "MILITARY CRATE", "crate_normal" },
+            new[] { "ELITE CRATE", "crate_elite" },
+            new[] { "TOOL CRATE", "crate_tools" },
+            new[] { "FOOD BOX", "foodbox", "crate_normal_2_food" },
+            new[] { "BARREL", "loot_barrel_1", "loot_barrel_2", "loot-barrel-1", "loot-barrel-2" },
+            new[] { "OIL BARREL", "oil_barrel" },
+            new[] { "AIRDROP", "supply_drop" },
+            new[] { "HELI CRATE", "heli_crate" },
+            new[] { "BRADLEY CRATE", "bradley_crate" },
+            new[] { "LOCKED CRATE", "codelockedhackablecrate", "codelockedhackablecrate_oilrig" },
+        };
+        private static readonly int[] LootChances = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 20, 25, 30, 40, 50, 60, 75, 90, 100 };
+        private static readonly int[] LootAmounts = { 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 500, 1000 };
+        private static readonly float[] GatherMults = { 0.25f, 0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f, 10f, 20f, 50f, 100f };
+
+        // RESOURCES rows: category, source, item short name, item name
+        private static readonly string[][] ResRows =
+        {
+            new[] { "GATHERING", "Trees", "wood", "Wood" }, new[] { "GATHERING", "Stone Nodes", "stones", "Stones" }, new[] { "GATHERING", "Metal Nodes", "metal.ore", "Metal Ore" },
+            new[] { "GATHERING", "Metal Nodes (HQM)", "hq.metal.ore", "High Quality Metal Ore" }, new[] { "GATHERING", "Sulfur Nodes", "sulfur.ore", "Sulfur Ore" },
+            new[] { "PICKUPS", "Hemp", "cloth", "Cloth" }, new[] { "PICKUPS", "Wood Piles", "wood", "Wood" }, new[] { "PICKUPS", "Stone Pickups", "stones", "Stones" },
+            new[] { "PICKUPS", "Metal Pickups", "metal.ore", "Metal Ore" }, new[] { "PICKUPS", "Sulfur Pickups", "sulfur.ore", "Sulfur Ore" },
+            new[] { "PICKUPS", "Corn", "corn", "Corn" }, new[] { "PICKUPS", "Pumpkins", "pumpkin", "Pumpkin" },
+            new[] { "ANIMALS", "Animals", "leather", "Leather" }, new[] { "ANIMALS", "Animals", "fat.animal", "Animal Fat" }, new[] { "ANIMALS", "Animals", "bone.fragments", "Bone Fragments" },
+            new[] { "QUARRIES", "Stone Quarry", "stones", "Stones" }, new[] { "QUARRIES", "Sulfur Quarry", "sulfur.ore", "Sulfur Ore" },
+            new[] { "QUARRIES", "HQM Quarry", "hq.metal.ore", "High Quality Metal Ore" }, new[] { "QUARRIES", "Pump Jack", "crude.oil", "Crude Oil" },
+            new[] { "EXCAVATOR", "Excavator", "stones", "Stones" }, new[] { "EXCAVATOR", "Excavator", "sulfur.ore", "Sulfur Ore" },
+            new[] { "EXCAVATOR", "Excavator", "metal.ore", "Metal Ore" }, new[] { "EXCAVATOR", "Excavator", "hq.metal.ore", "High Quality Metal Ore" },
+        };
+        private static readonly string[] ResCats = { "GATHERING", "PICKUPS", "ANIMALS", "QUARRIES", "EXCAVATOR" };
+
+        private static string LootLabelOf(string prefab)
+        {
+            foreach (var k in LootKinds) for (var i = 1; i < k.Length; i++) if (k[i] == prefab) return k[0];
+            return null;
+        }
+        private float GatherMult(string source, string shortname)
+        {
+            float m; return data.Gather != null && data.Gather.TryGetValue(source + "|" + shortname, out m) ? m : 1f;
+        }
+        private static string MultText(float m) => "x" + m.ToString("0.##", CultureInfo.InvariantCulture);
+
+        // ---- Rust's own loot, read from the container prefab (so a custom table starts from what Rust would give) ----
+        private readonly Dictionary<string, List<LootEntry>> vanillaLoot = new Dictionary<string, List<LootEntry>>();
+        private static object GetF(object o, string name)
+        {
+            if (o == null) return null;
+            for (var t = o.GetType(); t != null; t = t.BaseType)
+            {
+                var f = t.GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly);
+                if (f != null) return f.GetValue(o);
+            }
+            return null;
+        }
+        private static float GetNum(object o, string name, float def) { var v = GetF(o, name); try { return v == null ? def : Convert.ToSingle(v); } catch { return def; } }
+
+        // chance a single draw from this spawn gives each item, and its amount range
+        private static void WalkSpawn(object spawn, double p, Dictionary<string, double[]> acc, int depth)
+        {
+            if (spawn == null || depth > 12 || p <= 0) return;
+            var sub = GetF(spawn, "subSpawn") as Array;
+            if (sub != null && sub.Length > 0)
+            {
+                double total = 0; foreach (var e in sub) total += Math.Max(0, GetNum(e, "weight", 0));
+                if (total <= 0) return;
+                foreach (var e in sub) WalkSpawn(GetF(e, "category"), p * Math.Max(0, GetNum(e, "weight", 0)) / total, acc, depth + 1);
+                return;
+            }
+            var items = GetF(spawn, "items") as Array; if (items == null) return;
+            foreach (var ia in items)
+            {
+                var def = GetF(ia, "itemDef") as ItemDefinition; if (def == null) continue;
+                float amt = GetNum(ia, "amount", 1), max = GetNum(ia, "maxAmount", 0); if (max < amt) max = amt;
+                double[] v; if (!acc.TryGetValue(def.shortname, out v)) acc[def.shortname] = v = new double[] { 0, amt, max };
+                v[0] += p; v[1] = Math.Min(v[1], amt); v[2] = Math.Max(v[2], max);
+            }
+        }
+        private List<LootEntry> VanillaLoot(string label)
+        {
+            List<LootEntry> list; if (vanillaLoot.TryGetValue(label, out list)) return list;
+            list = new List<LootEntry>(); vanillaLoot[label] = list;
+            try
+            {
+                var kind = LootKinds.FirstOrDefault(k => k[0] == label); if (kind == null) return list;
+                LootContainer lc = null;
+                for (var i = 1; i < kind.Length && lc == null; i++)
+                {
+                    var path = GameManifest.Current.entities.FirstOrDefault(x => x.EndsWith("/" + kind[i] + ".prefab", StringComparison.OrdinalIgnoreCase));
+                    var go = path == null ? null : GameManager.server.FindPrefab(path);
+                    if (go != null) lc = go.GetComponent<LootContainer>();
+                }
+                if (lc == null) return list;
+                var chance = new Dictionary<string, double>(); var range = new Dictionary<string, double[]>();
+                Action<object, double, int> add = (spawn, p, draws) =>
+                {
+                    var acc = new Dictionary<string, double[]>(); WalkSpawn(spawn, 1, acc, 0);
+                    foreach (var kv in acc)
+                    {
+                        var c = 1 - Math.Pow(1 - Math.Min(1, kv.Value[0] * p), Math.Max(1, draws));
+                        double prev; chance[kv.Key] = chance.TryGetValue(kv.Key, out prev) ? 1 - (1 - prev) * (1 - c) : c;
+                        double[] r; if (!range.TryGetValue(kv.Key, out r)) range[kv.Key] = new[] { kv.Value[1], kv.Value[2] }; else { r[0] = Math.Min(r[0], kv.Value[1]); r[1] = Math.Max(r[1], kv.Value[2]); }
+                    }
+                };
+                add(GetF(lc, "lootDefinition"), 1, (int)GetNum(lc, "maxDefinitionsToSpawn", 1));
+                var slots = GetF(lc, "LootSpawnSlots") as Array;
+                if (slots != null) foreach (var sl in slots) add(GetF(sl, "definition"), GetNum(sl, "probability", 1), (int)GetNum(sl, "numberToSpawn", 1));
+                var scrap = (int)GetNum(lc, "scrapAmount", 0);
+                if (scrap > 0) { chance["scrap"] = 1; range["scrap"] = new double[] { scrap, scrap }; }
+                foreach (var kv in chance.OrderByDescending(x => x.Value))
+                {
+                    var r = range[kv.Key];
+                    list.Add(new LootEntry { Short = kv.Key, Chance = Mathf.Clamp(Mathf.RoundToInt((float)kv.Value * 100), 1, 100), Min = Math.Max(1, (int)Math.Round(r[0])), Max = Math.Max(1, (int)Math.Round(r[1])) });
+                }
+            }
+            catch (Exception ex) { PrintWarning("Couldn't read Rust's loot for " + label + ": " + ex.Message); }
+            return list;
+        }
+        // the table shown for a container: your saved one, or Rust's own
+        private List<LootEntry> LootRows(string label)
+        {
+            LootTable t; if (data.Loot != null && data.Loot.TryGetValue(label, out t) && t.Items != null && (t.Custom || t.Items.Count > 0)) return t.Items;
+            return VanillaLoot(label);
+        }
+        private bool LootCustom(string label) { LootTable t; return data.Loot != null && data.Loot.TryGetValue(label, out t) && t.Custom; }
+        // editing a container starts its own table (from Rust's) and switches it to custom loot
+        private LootTable EditTable(string label)
+        {
+            if (data.Loot == null) data.Loot = new Dictionary<string, LootTable>();
+            LootTable t; if (!data.Loot.TryGetValue(label, out t) || t.Items == null || (!t.Custom && t.Items.Count == 0))
+                data.Loot[label] = t = new LootTable { Items = VanillaLoot(label).Select(e => new LootEntry { Short = e.Short, Chance = e.Chance, Min = e.Min, Max = e.Max }).ToList() };
+            t.Custom = true;
+            return t;
+        }
+
+        // ---- list specs ----
+        private ListSpec SpecLoot(UiState s, List<string[]> subs)
+        {
+            var spec = new ListSpec { Page = "server", Kind = "loot", Yellow = "ADD ITEM", YellowCmd = "sm loot add", FilterTitle = "CONTAINER",
+                Columns = new[] { "ITEM", "CONTAINER", "CHANCE", "MIN", "MAX" }, Empty = "No items. Pick a container and press ADD ITEM." };
+            spec.Sorts.AddRange(new[] { "CHANCE", "NAME", "CONTAINER" });
+            spec.Subs = subs;
+            for (var ci = 0; ci < LootKinds.Length; ci++)
+            {
+                var label = LootKinds[ci][0]; spec.Cats.Add(label);
+                foreach (var e in LootRows(label))
+                {
+                    var def = ItemManager.FindItemDefinition(e.Short); if (def == null) continue;
+                    var r = new Row { Id = ci + ":" + e.Short, Name = def.displayName.english, Sid = e.Short, Short = e.Short, ItemId = def.itemid, Status = label,
+                        C3 = e.Chance + "%", C4 = e.Min + "-" + e.Max };
+                    r.Subs.Add("LOOT"); r.Sort["CHANCE"] = -e.Chance; r.Sort["NAME"] = r.Name.ToLower(); r.Sort["CONTAINER"] = label + r.Name.ToLower();
+                    spec.Rows.Add(r);
+                }
+            }
+            spec.Options.Add(new[] { "CUSTOM LOOT", "0" }); spec.Options.Add(new[] { "SHOW SHORTNAMES", "1" }); spec.Options.Add(new[] { "REFILL ON SAVE", "1" });
+            return spec;
+        }
+        private ListSpec SpecResources(UiState s, List<string[]> subs)
+        {
+            var spec = new ListSpec { Page = "server", Kind = "resources", Yellow = "SET ALL", YellowCmd = "sm gath setall", FilterTitle = "SOURCE",
+                Columns = new[] { "SOURCE", "GIVES", "TYPE", "MULTIPLIER" } };
+            spec.Sorts.AddRange(new[] { "SOURCE", "NAME", "MULTIPLIER" });
+            spec.Subs = subs; spec.Cats.AddRange(ResCats);
+            for (var i = 0; i < ResRows.Length; i++)
+            {
+                var q = ResRows[i]; var def = ItemManager.FindItemDefinition(q[2]); var m = GatherMult(q[1], q[2]);
+                var r = new Row { Id = i.ToString(), Name = q[1], Sid = q[2], Short = q[2], ItemId = def == null ? 0 : def.itemid, Status = q[0], C3 = MultText(m), C4 = q[3] };
+                r.Subs.Add("RESOURCES"); r.Sort["SOURCE"] = q[0] + q[1].ToLower(); r.Sort["NAME"] = q[1].ToLower(); r.Sort["MULTIPLIER"] = -m;
+                spec.Rows.Add(r);
+            }
+            spec.Options.Add(new[] { "SHOW SHORTNAMES", "1" }); spec.Options.Add(new[] { "INCLUDE BONUS HITS", "1" }); spec.Options.Add(new[] { "CHANGED ONLY", "0" });
+            return spec;
+        }
+        // options that are server settings (or per container), not just how the list looks
+        private bool KindOpt(UiState s, ListSpec spec, string o)
+        {
+            if (o == "CUSTOM LOOT") return !string.IsNullOrEmpty(s.Cat) && LootCustom(s.Cat);
+            if (o == "REFILL ON SAVE") return data.LootRefill;
+            if (o == "INCLUDE BONUS HITS") return data.GatherBonus;
+            var d = spec.Options.FirstOrDefault(x => x[0] == o); return Opt(s, spec.Page, o, d != null && d[1] == "1");
+        }
+
+        // ---- drawing ----
+        private void KindSidebar(Ui ui, UiState s, ListSpec spec, string P)
+        {
+            var srt = FlatBtn(ui, P, SORTBOX, Ui.R(64, 170, 360, 220), "", 16, TEXT, "sm sort");
+            ui.Text(srt, "SORT BY", 16, Ui.L(18, 0, 150, 50, 296, 50));
+            ui.Text(srt, spec.Sorts[Math.Min(s.Sort, spec.Sorts.Count - 1)], 12, Ui.L(150, 0, 282, 50, 296, 50), "MiddleRight", MUTED);
+            ui.Text(P, spec.FilterTitle, 17, Ui.R(64, 238, 300, 264));
+            float y = 274;
+            foreach (var c in new[] { "ALL" }.Concat(spec.Cats))
+            {
+                var on = c == "ALL" ? string.IsNullOrEmpty(s.Cat) : s.Cat == c;
+                var cnt = c == "ALL" ? spec.Rows.Count : spec.Rows.Count(r => r.Status == c);
+                var b = FlatBtn(ui, P, on ? GREEN : SIDEROW, Ui.R(64, y, 360, y + 40), "", 15, TEXT, "sm cat " + Arg(c));
+                ui.Text(b, c + (spec.Kind == "loot" && c != "ALL" && LootCustom(c) ? "  •" : ""), 15, Ui.L(18, 0, 220, 40, 296, 40), "MiddleLeft", on ? BRIGHT : TEXT);
+                var chip = ui.Panel(b, on ? "0 0 0 0.25" : "0 0 0 0", Ui.L(236, 9, 282, 31, 296, 40));
+                ui.Text(chip, cnt.ToString(), 12, Ui.Full, "MiddleCenter", on ? GREENTX : MUTED);
+                y += 42;
+            }
+            var oy = y + 14;
+            ui.Text(P, "OPTIONS", 17, Ui.R(64, oy, 300, oy + 26));
+            for (var i = 0; i < spec.Options.Count; i++)
+            {
+                var yy = oy + 36 + i * 40; var o = spec.Options[i]; var on = KindOpt(s, spec, o[0]);
+                var cb = ui.Button(P, on ? GREEN : CHK, Ui.R(64, yy, 96, yy + 32), "", 12, TEXT, "sm opt " + Arg(o[0]));
+                if (on && Img("tick") != "") ui.Png(cb, Img("tick"), Ui.L(4, 4, 28, 28, 32, 32));
+                ui.Text(P, o[0], 15, Ui.R(106, yy, 360, yy + 32));
+            }
+            var loot = spec.Kind == "loot";
+            ui.Button(P, GREY, Ui.R(64, 948, 236, 992), loot ? "VANILLA" : "DEFAULTS", 17, TEXT, loot ? "sm loot vanilla" : "sm gath defaults");
+            ui.Button(P, GREY, Ui.R(240, 948, 360, 992), "REFRESH", 17, TEXT, "sm refresh");
+        }
+
+        private void KindPicker(Ui ui, string row, string id, string field, float x1, float x2, string value, string cmd, string valueColor = null)
+        {
+            var w = x2 - x1;
+            var ap = ui.Panel(row, BOX, Ui.L(x1, 15, x2, 55, 1416, 70), "SM.Pk." + field + "." + id);
+            var bl = ui.Button(ap, BTN, Ui.L(0, 0, 40, 40, w, 40), "", 18, TEXT, cmd + " " + id + " " + field + " -1"); if (Img("arr_l") != "") ui.Png(bl, Img("arr_l"), Ui.L(10, 10, 30, 30, 40, 40));
+            var br = ui.Button(ap, BTN, Ui.L(w - 40, 0, w, 40, w, 40), "", 18, TEXT, cmd + " " + id + " " + field + " 1"); if (Img("arr_r") != "") ui.Png(br, Img("arr_r"), Ui.L(10, 10, 30, 30, 40, 40));
+            ui.Text(ap, value, 16, Ui.L(40, 0, w - 40, 40, w, 40), "MiddleCenter", valueColor ?? BRIGHT);
+        }
+        private void KindRow(Ui ui, ListSpec spec, Row r, string rr, bool showSid)
+        {
+            ui.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
+            ui.Text(rr, r.Name, 21, Ui.L(84, 6, 600, 38, 1416, 70), "MiddleLeft", BRIGHT);
+            if (showSid) ui.Text(rr, r.Sid, 13, Ui.L(88, 40, 600, 62, 1416, 70), "MiddleLeft", MUTED);
+            if (spec.Kind == "loot")
+            {
+                var badge = ui.Panel(rr, BTN, Ui.L(640, 26, 780, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
+                var mm = r.C4.Split('-');
+                LootPickers(ui, rr, r.Id, r.C3, mm[0], mm[1]);
+                ui.Button(rr, REDDARK, Ui.L(1360, 15, 1400, 55, 1416, 70), "X", 18, BRIGHT, "sm loot rem " + r.Id);
+            }
+            else
+            {
+                ui.Text(rr, r.C4, 17, Ui.L(640, 0, 980, 70, 1416, 70), "MiddleLeft", TEXT);
+                var badge = ui.Panel(rr, BTN, Ui.L(1000, 26, 1140, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
+                KindPicker(ui, rr, r.Id, "mult", 1190, 1350, r.C3, "sm gath pk", r.C3 == "x1" ? BRIGHT : GREENTX);
+            }
+        }
+        private void LootPickers(Ui ui, string rr, string id, string chance, string min, string max)
+        {
+            KindPicker(ui, rr, id, "chance", 840, 1000, chance, "sm loot pk");
+            KindPicker(ui, rr, id, "min", 1030, 1170, min, "sm loot pk");
+            KindPicker(ui, rr, id, "max", 1190, 1330, max, "sm loot pk");
+        }
+
+        // ---- commands: sm loot <act> ..., sm gath <act> ... ----
+        private static int Step(int[] list, int v, int d)
+        {
+            var j = Array.IndexOf(list, v); if (j < 0) { j = Array.FindIndex(list, x => x >= v); if (j < 0) j = list.Length - 1; else if (d > 0) j--; }
+            return list[Mathf.Clamp(j + d, 0, list.Length - 1)];
+        }
+        // returns true when only the changed picker was swapped (nothing else to redraw)
+        private bool LootAction(BasePlayer p, UiState s, string[] a)
+        {
+            var act = a.Length > 1 ? a[1] : "";
+            switch (act)
+            {
+                case "pk":
+                    {   // sm loot pk <ci:short> <field> <dir>
+                        var id = a[2]; var ci = int.Parse(id.Split(':')[0]); var sn = id.Substring(id.IndexOf(':') + 1); var label = LootKinds[ci][0];
+                        var t = EditTable(label); var e = t.Items.FirstOrDefault(x => x.Short == sn); if (e == null) return false;
+                        var d = int.Parse(a[4]);
+                        if (a[3] == "chance") e.Chance = Step(LootChances, e.Chance, d);
+                        else if (a[3] == "min") { e.Min = Step(LootAmounts, e.Min, d); if (e.Min > e.Max) e.Max = e.Min; }
+                        else { e.Max = Step(LootAmounts, e.Max, d); if (e.Max < e.Min) e.Min = e.Max; }
+                        LootChanged(label);
+                        if (s.Sort == 0 && a[3] == "chance") return false;   // sorted by chance: the list re-orders
+                        var row = "SM.Row." + id; string c3 = e.Chance + "%", mn = e.Min.ToString(), mx = e.Max.ToString();
+                        Swap(p, "SM.Pk.chance." + id, ui => KindPicker(ui, row, id, "chance", 840, 1000, c3, "sm loot pk"));
+                        Swap(p, "SM.Pk.min." + id, ui => KindPicker(ui, row, id, "min", 1030, 1170, mn, "sm loot pk"));
+                        Swap(p, "SM.Pk.max." + id, ui => KindPicker(ui, row, id, "max", 1190, 1330, mx, "sm loot pk"));
+                        return true;
+                    }
+                case "rem":
+                    {
+                        var id = a[2]; var ci = int.Parse(id.Split(':')[0]); var sn = id.Substring(id.IndexOf(':') + 1); var label = LootKinds[ci][0];
+                        var t = EditTable(label); t.Items.RemoveAll(x => x.Short == sn); LootChanged(label);
+                        var def = ItemManager.FindItemDefinition(sn);
+                        Msg(p, Cm("{item} removed from the {box}.", "item", def == null ? sn : def.displayName.english, "box", label.ToLower()));
+                        return false;
+                    }
+                case "add":
+                    if (string.IsNullOrEmpty(s.Cat)) { Msg(p, Cm("Pick a container on the left first.")); return true; }
+                    Pop(p, new Modal { Kicker = "LOOT", Title = "Add item to " + s.Cat.ToLower(), Sub = "Type an item name or shortname. It starts at 10% chance, 1 to 1; change those with the arrows.",
+                        HasInput = true, InputHint = "e.g. rifle.ak or assault rifle", Actions = { new[] { "Add item", "primary", "sm loot add_yes" } } });
+                    return true;
+                case "add_yes":
+                    {
+                        var q = (s.Modal?.InputText ?? "").Trim().ToLower(); s.Modal = null; if (string.IsNullOrEmpty(s.Cat)) return false;
+                        if (q == "") { Msg(p, Cm("Type an item first.")); return false; }
+                        var def = ItemManager.FindItemDefinition(q) ?? ItemManager.itemList.Where(x => SearchRank(q, x.displayName.english, x.shortname) < 99)
+                            .OrderBy(x => SearchRank(q, x.displayName.english, x.shortname)).FirstOrDefault();
+                        if (def == null) { Msg(p, Cm("\"{item}\" is not a known item.", "item", q)); return false; }
+                        var t = EditTable(s.Cat);
+                        if (t.Items.Any(x => x.Short == def.shortname)) { Msg(p, Cm("{item} is already in the {box}.", "item", def.displayName.english, "box", s.Cat.ToLower())); return false; }
+                        t.Items.Add(new LootEntry { Short = def.shortname, Chance = 10, Min = 1, Max = 1 }); LootChanged(s.Cat);
+                        Msg(p, Cm("{item} added to the {box}.", "item", def.displayName.english, "box", s.Cat.ToLower()));
+                        return false;
+                    }
+                case "vanilla":
+                    {
+                        var q = string.IsNullOrEmpty(s.Cat) ? "Put every container back to Rust's own loot? All your loot changes are lost." : "Put the " + s.Cat.ToLower() + " back to Rust's own loot? Your changes to it are lost.";
+                        if (Confirm(p, q, "sm loot vanilla_yes")) return true;
+                        goto case "vanilla_yes";
+                    }
+                case "vanilla_yes":
+                    s.Modal = null;
+                    if (data.Loot == null) data.Loot = new Dictionary<string, LootTable>();
+                    foreach (var k in LootKinds.Select(x => x[0]).Where(x => string.IsNullOrEmpty(s.Cat) || x == s.Cat).ToList()) { if (data.Loot.Remove(k)) LootChanged(k); }
+                    Act(p, "SETTING", string.IsNullOrEmpty(s.Cat) ? "All loot back to vanilla" : s.Cat.ToLower() + " loot back to vanilla");
+                    return false;
+            }
+            return false;
+        }
+        private bool GatherAction(BasePlayer p, UiState s, string[] a)
+        {
+            if (data.Gather == null) data.Gather = new Dictionary<string, float>();
+            switch (a.Length > 1 ? a[1] : "")
+            {
+                case "pk":
+                    {   // sm gath pk <row> mult <dir>
+                        var i = int.Parse(a[2]); var q = ResRows[i]; var key = q[1] + "|" + q[2];
+                        var m = GatherMult(q[1], q[2]); var j = Array.IndexOf(GatherMults, m); if (j < 0) j = Array.IndexOf(GatherMults, 1f);
+                        m = GatherMults[Mathf.Clamp(j + int.Parse(a[4]), 0, GatherMults.Length - 1)];
+                        if (Math.Abs(m - 1f) < 0.001f) data.Gather.Remove(key); else data.Gather[key] = m;
+                        SaveData();
+                        if (s.Sort == 2 || KindOpt(s, SpecResources(s, new List<string[]>()), "CHANGED ONLY")) return false;
+                        var id = a[2]; var txt = MultText(m);
+                        Swap(p, "SM.Pk.mult." + id, ui => KindPicker(ui, "SM.Row." + id, id, "mult", 1190, 1350, txt, "sm gath pk", txt == "x1" ? BRIGHT : GREENTX));
+                        return true;
+                    }
+                case "setall":
+                    Pop(p, new Modal { Kicker = "RESOURCES", Title = "Set all multipliers", Sub = "Sets every resource in the list (or the selected source) to the same multiplier.",
+                        CycleLabels = { "MULTIPLIER" }, CycleValues = { GatherMults.Select(MultText).ToList() }, CycleIndex = { Array.IndexOf(GatherMults, 2f) },
+                        Actions = { new[] { "Set all", "primary", "sm gath setall_yes" } } });
+                    return true;
+                case "setall_yes":
+                    {
+                        if (s.Modal == null) return false;
+                        var m = GatherMults[s.Modal.CycleIndex[0]]; s.Modal = null;
+                        foreach (var q in ResRows.Where(q => string.IsNullOrEmpty(s.Cat) || q[0] == s.Cat))
+                        { if (Math.Abs(m - 1f) < 0.001f) data.Gather.Remove(q[1] + "|" + q[2]); else data.Gather[q[1] + "|" + q[2]] = m; }
+                        SaveData(); Act(p, "SETTING", (string.IsNullOrEmpty(s.Cat) ? "All resources" : s.Cat.ToLower()) + " set to " + MultText(m));
+                        return false;
+                    }
+                case "defaults":
+                    if (Confirm(p, "Put every resource back to x1 (Rust's normal amounts)?", "sm gath defaults_yes")) return true;
+                    goto case "defaults_yes";
+                case "defaults_yes":
+                    s.Modal = null; data.Gather.Clear(); SaveData(); Act(p, "SETTING", "All resources back to x1"); return false;
+            }
+            return false;
+        }
+
+        // ---- applying the loot ----
+        private readonly HashSet<string> lootRefillDue = new HashSet<string>(); private Timer lootRefillTimer;
+        private void LootChanged(string label)
+        {
+            SaveData();
+            if (!data.LootRefill) return;
+            lootRefillDue.Add(label);
+            lootRefillTimer?.Destroy();
+            lootRefillTimer = timer.Once(4f, RefillDue);   // a few seconds after the last change, so clicking through arrows doesn't refill every time
+        }
+        private void RefillDue()
+        {
+            var labels = new HashSet<string>(lootRefillDue); lootRefillDue.Clear();
+            var list = BaseNetworkable.serverEntities.OfType<LootContainer>().Where(c => c != null && !c.IsDestroyed && labels.Contains(LootLabelOf(c.ShortPrefabName))).ToList();
+            var i = 0;
+            timer.Repeat(0.1f, list.Count / 100 + 1, () =>
+            {
+                for (var n = 0; n < 100 && i < list.Count; n++, i++)
+                {
+                    var c = list[i]; if (c == null || c.IsDestroyed || c.inventory == null) continue;
+                    try { ClearInv(c.inventory); c.SpawnLoot(); } catch { }
+                }
+            });
+        }
+        private static void ClearInv(ItemContainer inv)
+        {
+            foreach (var it in inv.itemList.ToList()) { it.RemoveFromContainer(); it.Remove(); }
+            ItemManager.DoRemoves();
+        }
+        private object OnLootSpawn(LootContainer c)
+        {
+            if (c == null || c.inventory == null) return null;
+            var label = LootLabelOf(c.ShortPrefabName); if (label == null) return null;
+            LootTable t; if (data.Loot == null || !data.Loot.TryGetValue(label, out t) || !t.Custom || t.Items == null || t.Items.Count == 0) return null;
+            var inv = c.inventory;
+            ClearInv(inv);
+            var picked = t.Items.Where(e => UnityEngine.Random.Range(0, 100) < e.Chance).ToList();
+            if (picked.Count == 0) picked.Add(t.Items.OrderByDescending(e => e.Chance).First());   // never an empty crate
+            if (inv.capacity < picked.Count) inv.capacity = picked.Count;
+            foreach (var e in picked)
+            {
+                var it = ItemManager.CreateByName(e.Short, UnityEngine.Random.Range(Math.Max(1, e.Min), Math.Max(1, e.Max) + 1));
+                if (it != null && !it.MoveToContainer(inv)) it.Remove();
+            }
+            return true;
+        }
+
+        // ---- applying the resources ----
+        private void ScaleItem(Item item, string source)
+        {
+            if (item == null || item.info == null || source == null) return;
+            var m = GatherMult(source, item.info.shortname); if (Math.Abs(m - 1f) < 0.001f) return;
+            item.amount = Math.Max(1, Mathf.RoundToInt(item.amount * m));
+        }
+        private static string DispenserSource(ResourceDispenser d, Item item)
+        {
+            if (d == null) return null;
+            var type = d.gatherType.ToString();
+            if (type == "Tree") return "Trees";
+            if (type == "Flesh") return "Animals";
+            var ent = d.GetComponent<BaseEntity>(); var pf = ent == null ? "" : ent.ShortPrefabName ?? "";
+            if (pf.Contains("sulfur")) return "Sulfur Nodes";
+            if (pf.Contains("metal")) return item != null && item.info != null && item.info.shortname == "hq.metal.ore" ? "Metal Nodes (HQM)" : "Metal Nodes";
+            if (pf.Contains("stone")) return "Stone Nodes";
+            return null;
+        }
+        private void OnDispenserGather(ResourceDispenser d, BaseEntity e, Item item) => ScaleItem(item, DispenserSource(d, item));
+        private void OnDispenserBonus(ResourceDispenser d, BasePlayer p, Item item) { if (data.GatherBonus) ScaleItem(item, DispenserSource(d, item)); }
+        private readonly HashSet<int> scaledPickups = new HashSet<int>();
+        private object OnCollectiblePickup(CollectibleEntity c, BasePlayer p)
+        {
+            if (c == null || c.itemList == null || data.Gather == null || data.Gather.Count == 0) return null;
+            if (!scaledPickups.Add(c.GetInstanceID())) return null;   // a pickup that failed (full inventory) isn't multiplied twice
+            var pf = c.ShortPrefabName ?? "";
+            var src = pf.Contains("hemp") ? "Hemp" : pf.Contains("corn") ? "Corn" : pf.Contains("pumpkin") ? "Pumpkins" : pf.Contains("sulfur") ? "Sulfur Pickups"
+                : pf.Contains("metal") ? "Metal Pickups" : pf.Contains("stone") ? "Stone Pickups" : pf.Contains("wood") ? "Wood Piles" : null;
+            if (src == null) return null;
+            foreach (var ia in c.itemList) { if (ia == null || ia.itemDef == null) continue; ia.amount = Math.Max(1f, (float)Math.Round(ia.amount * GatherMult(src, ia.itemDef.shortname))); }
+            return null;
+        }
+        private void OnGrowableGathered(GrowableEntity g, Item item, BasePlayer p)
+        {
+            if (item == null || item.info == null) return;
+            var sn = item.info.shortname;
+            ScaleItem(item, sn == "cloth" ? "Hemp" : sn == "corn" ? "Corn" : sn == "pumpkin" ? "Pumpkins" : null);
+        }
+        private void OnQuarryGather(MiningQuarry q, Item item)
+        {
+            if (item == null || item.info == null) return;
+            var sn = item.info.shortname;
+            ScaleItem(item, sn == "crude.oil" ? "Pump Jack" : sn == "hq.metal.ore" ? "HQM Quarry" : sn == "sulfur.ore" ? "Sulfur Quarry" : sn == "stones" ? "Stone Quarry" : null);
+        }
+        private void OnExcavatorGather(ExcavatorArm arm, Item item) => ScaleItem(item, "Excavator");
 
         #endregion
 
