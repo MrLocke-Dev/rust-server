@@ -122,8 +122,16 @@ function conRow(r, tpl) {
   return el;
 }
 // newest lines are at the bottom, so the list fades out at the TOP (under the TIME / OUTPUT header) instead of the bottom
+// auto scroll follows new lines while you're at the bottom; scroll up to read and it stops until you scroll back down
+let conSelAt = 0;
+document.addEventListener('selectionchange', () => { if (String(getSelection()).trim()) conSelAt = Date.now(); });
+function conSelecting(sv) {   // only a fresh selection inside the console holds the list still (an old one left behind doesn't)
+  const sel = getSelection(); if (!sel || !String(sel).trim() || Date.now() - conSelAt > 8000) return false;
+  return sv.contains(sel.anchorNode);
+}
 function conFade(sv, inner) {
   sv._fade = sv._fade || true;   // stops the shared bottom fade being added
+  if (!sv._stickOn) { sv._stickOn = true; sv._stick = true; sv.addEventListener('scroll', () => { sv._stick = sv.scrollHeight - sv.scrollTop - sv.clientHeight < 90; }); }
   if (sv._topFade) return;
   const f = document.createElement('div');
   f.style.cssText = 'position:sticky;top:0;height:72px;margin-bottom:-72px;z-index:2;pointer-events:none;background:linear-gradient(to top,rgba(21,21,21,0),rgba(21,21,21,1))';
@@ -337,7 +345,7 @@ function listInit(n) {
     Object.assign(th.style, { height: (thH / 1080 * 100) + '%', bottom: ((1080 - 170 - thH) / 1080 * 100) + '%' });
     sv.onscroll = () => { const f = sv.scrollTop / (sv.scrollHeight - sv.clientHeight || 1); th.style.bottom = (1080 - (170 + f * (870 - thH) + thH)) / 1080 * 100 + '%'; };
     requestAnimationFrame(() => sv.onscroll && sv.onscroll());   // keep the scroll bar where the list really is (scrolling by code doesn't always fire a scroll event)
-    if (page === 'console' && O.has('AUTO SCROLL')) { sv.scrollTop = 1e6; setTimeout(() => { sv.scrollTop = 1e6; sv.onscroll && sv.onscroll(); }, 120); }
+    if (page === 'console' && O.has('AUTO SCROLL') && sv._stick !== false && !conSelecting(sv)) { sv.scrollTop = 1e6; setTimeout(() => { sv.scrollTop = 1e6; sv.onscroll && sv.onscroll(); }, 120); }
     if (!msg) { msg = document.createElement('div'); sv.appendChild(msg); msg.style.cssText = `position:absolute;left:0;right:0;top:40px;text-align:center;font:400 20px 'Roboto Condensed';color:${rgba(COL.MUTED)};pointer-events:none;white-space:pre-line`; }
     msg.textContent = off ? `${s.name} is stopped.\nStart it from HOME to see who's on.` : vis.length ? '' : (F.size || q) ? 'Nothing matches these filters.' : page === 'players' ? 'Nobody is on ' + s.name + ' yet.' : 'Nothing here yet.';
   }

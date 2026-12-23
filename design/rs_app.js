@@ -255,7 +255,6 @@ async function listInit(n) {
     if (page === 'console') rows.forEach(r => { const t = r.el.firstChild; if (t) t.style.visibility = optOn(page, 'SHOW TIMES') ? '' : 'hidden'; });
     if (page === 'players') rows.forEach(r => { const t = dtx(r.el)[1]; if (t) t.style.visibility = optOn(page, 'SHOW STEAM IDS') ? '' : 'hidden'; });
     if (page === 'plugins') rows.forEach(r => { const p = [...r.el.children].filter((x, i) => !x.classList.contains('tx') && !x.classList.contains('btn'))[1]; if (p) p.style.visibility = optOn(page, 'SHOW AUTHOR') ? '' : 'hidden'; });
-    const wasEnd = sv.scrollHeight - sv.scrollTop - sv.clientHeight < 90;   // console: only follow new lines if you were already at the bottom
     let H;
     if (page === 'console') {   // console lines flow and wrap, so long errors never overlap and text can be selected across lines
       rows.forEach(r => r.el.style.display = 'none'); vis.forEach(r => r.el.style.display = 'flex');
@@ -270,7 +269,7 @@ async function listInit(n) {
     Object.assign(th.style, { height: (thH / 1080 * 100) + '%', bottom: ((1080 - 170 - thH) / 1080 * 100) + '%' });
     sv.onscroll = () => { const f = sv.scrollTop / (sv.scrollHeight - sv.clientHeight || 1); th.style.bottom = (1080 - (170 + f * (870 - thH) + thH)) / 1080 * 100 + '%'; };
     requestAnimationFrame(() => sv.onscroll && sv.onscroll());   // keep the scroll bar where the list really is (scrolling by code doesn't always fire a scroll event)
-    if (page === 'console' && optOn(page, 'AUTO SCROLL') && (wasEnd || !layout.done) && !String(getSelection()).trim()) { sv.scrollTop = 1e7; setTimeout(() => { sv.scrollTop = 1e7; sv.onscroll && sv.onscroll(); }, 120); }
+    if (page === 'console' && optOn(page, 'AUTO SCROLL') && (sv._stick !== false || !layout.done) && !conSelecting(sv)) { sv.scrollTop = 1e7; setTimeout(() => { sv.scrollTop = 1e7; sv.onscroll && sv.onscroll(); }, 120); }
     layout.done = true;
     // filter counts
     Object.keys(n).filter(k => k.startsWith('@SM.Filt.')).forEach(k => { const lbl = k.slice(9), cnt = dtx(n[k])[1]; if (cnt) cnt.textContent = lbl === 'ALL OUTPUT' ? rows.length : FMAP[page][lbl] ? rows.filter(FMAP[page][lbl]).length : ''; });
