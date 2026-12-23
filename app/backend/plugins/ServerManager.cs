@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.3")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.4")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -3204,13 +3204,17 @@ namespace Oxide.Plugins
         }
         private void KindRow(Ui ui, ListSpec spec, Row r, string rr, bool showSid)
         {
-            if (spec.Kind == "loot" && r.Hi) ui.Panel(rr, "0.43 0.13 0.09 0.55", Ui.Full);
+            if (spec.Kind == "loot" && r.Hi)
+            {   // disabled (like the shop editor): the category sits under a red layer; the photo, name and DISABLED button stay on top
+                var b0 = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(b0, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
+                ui.Panel(rr, "0.43 0.13 0.09 0.70", Ui.Full);
+            }
             ui.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
             ui.Text(rr, r.Name, 21, Ui.L(84, 6, 600, 38, 1416, 70), "MiddleLeft", BRIGHT);
             if (showSid) ui.Text(rr, r.Sid, 13, Ui.L(88, 40, 600, 62, 1416, 70), "MiddleLeft", MUTED);
             if (spec.Kind == "loot")
             {
-                var badge = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
+                if (!r.Hi) { var badge = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX); }
                 var mm = r.C4.Split('-');
                 if (!r.Hi) LootPickers(ui, rr, r.Id, r.C3, mm[0], mm[1]);   // disabled: red row, no pickers (like the shop editor)
                 ui.Button(rr, r.Hi ? "0.70 0.23 0.15 0.95" : GREEN, Ui.L(1260, 15, 1400, 55, 1416, 70), r.Hi ? "DISABLED" : "ENABLED", 17, BRIGHT, "sm loot on " + r.Id);
