@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.2")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.3")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -864,13 +864,14 @@ namespace Oxide.Plugins
             var sub = s.Sub ?? spec.Subs.FirstOrDefault()?[0];
             if (sub != null && !(spec.Page == "permissions")) rows = rows.Where(r => r.Subs.Contains(sub)
                 || (sub == "ONLINE" && Opt(s, "players", "SHOW SLEEPERS", CB("show_sleepers")) && r.Subs.Contains("SLEEPERS")));
-            if ((spec.Items || spec.Kind != null) && !string.IsNullOrEmpty(s.Cat)) rows = rows.Where(r => r.Status == s.Cat);
+            if ((spec.Items || spec.Kind == "resources") && !string.IsNullOrEmpty(s.Cat)) rows = rows.Where(r => r.Status == s.Cat);
             if (s.Filters.Count > 0 && !spec.Items) rows = rows.Where(r => r.Filters.Overlaps(s.Filters));
             if (!string.IsNullOrEmpty(s.Search)) rows = rows.Where(r => SearchRank(s.Search, r.Name, spec.Items ? r.Short : r.Sid) < 99 || (spec.Kind != null && SearchRank(s.Search, r.C4, r.Status) < 99));
             foreach (var o in spec.Options)
             {
                 var on = spec.Kind != null ? KindOpt(s, spec, o[0]) : Opt(s, spec.Page, o[0], o[1] == "1");
                 if (spec.Kind == "resources" && o[0] == "CHANGED ONLY") { if (on) rows = rows.Where(r => r.C3 != "x1"); continue; }
+                if (spec.Kind == "loot" && o[0] == "ENABLED ONLY") { if (on) rows = rows.Where(r => !r.Hi); continue; }
                 if (o[0] == "SHOW DISABLED" && !on) rows = rows.Where(r => r.Status != "DISABLED");
                 if (o[0] == "GRANTED ONLY" && on) rows = rows.Where(r => r.Status == "GRANTED");
                 if (o[0] == "REVOKED ONLY" && on) rows = rows.Where(r => r.Status != "GRANTED");
@@ -1028,7 +1029,7 @@ namespace Oxide.Plugins
             var hd = ui.Panel(P, HEADER, Ui.R(440, 170, 1856, 220));
             if (spec.Kind != null)
             {
-                var kc = spec.Kind == "loot" ? new[] { new float[] { 81, 600, 0 }, new float[] { 640, 780, 1 }, new float[] { 840, 1000, 1 }, new float[] { 1030, 1170, 1 }, new float[] { 1190, 1330, 1 } }
+                var kc = spec.Kind == "loot" ? new[] { new float[] { 81, 560, 0 }, new float[] { 580, 700, 1 }, new float[] { 740, 900, 1 }, new float[] { 920, 1060, 1 }, new float[] { 1080, 1220, 1 }, new float[] { 1260, 1400, 1 } }
                     : new[] { new float[] { 81, 600, 0 }, new float[] { 640, 980, 0 }, new float[] { 1000, 1140, 1 }, new float[] { 1190, 1350, 1 } };
                 for (var i = 0; i < kc.Length && i < spec.Columns.Length; i++) ui.Text(hd, spec.Columns[i], 14, Ui.L(kc[i][0], 0, kc[i][1], 50, 1416, 50), kc[i][2] > 0 ? "MiddleCenter" : "MiddleLeft", PILLTX);
                 return;
@@ -1047,7 +1048,7 @@ namespace Oxide.Plugins
         {
             var P = "SM.S.List." + buildPage; ui.Container(UiPage, Ui.Full, P);
             var rows = Visible(s, spec);
-            var cap = spec.Page == "players" ? Mathf.Clamp(Mathf.RoundToInt(CF("players_per_page")), 10, MaxRows) : MaxRows;
+            var cap = spec.Page == "players" ? Mathf.Clamp(Mathf.RoundToInt(CF("players_per_page")), 10, MaxRows) : spec.Kind == "loot" ? 50 : MaxRows;
             var more = rows.Count > cap; if (more) rows = rows.Take(cap).ToList();
             var CH = Math.Max(818, rows.Count * 72 + (more ? 72 : 0));
             var fades = CH > 818; if (fades) CH += 60;   // runs past the bottom: a fade, and room for the last row to scroll clear of it
@@ -2283,7 +2284,7 @@ namespace Oxide.Plugins
                     case "cat":
                         {
                             var prevCat = string.IsNullOrEmpty(s.Cat) ? "ALL" : s.Cat;
-                            var cv = UnArg(rest); s.Cat = cv == "ALL" || s.Cat == cv ? null : cv;
+                            var cv = UnArg(rest); s.Cat = s.Page == "server" && s.Sub == "LOOT" ? cv : cv == "ALL" || s.Cat == cv ? null : cv;
                             var newCat = string.IsNullOrEmpty(s.Cat) ? "ALL" : s.Cat;
                             if (s.Page != "items") { mask = SEC_LEFT | SEC_LIST; break; }
                             // only the old and new category buttons (plus SORT BY when it switches to/from NAME) and the item list change
@@ -2966,7 +2967,7 @@ namespace Oxide.Plugins
         #region SERVER > LOOT and SERVER > RESOURCES
 
         // ---- data (saved with the rest of Server Manager's data) ----
-        private class LootEntry { public string Short; public int Chance, Min, Max; }
+        private class LootEntry { public string Short; public int Chance, Min, Max; public bool On = true; }   // On = false: kept (with its numbers) but never spawns
         private class LootTable { public bool Custom; public List<LootEntry> Items = new List<LootEntry>(); }
 
         // container label -> Rust prefab short names
@@ -3046,7 +3047,9 @@ namespace Oxide.Plugins
             {
                 var def = GetF(ia, "itemDef") as ItemDefinition; if (def == null) continue;
                 float amt = GetNum(ia, "amount", 1), max = GetNum(ia, "maxAmount", 0); if (max < amt) max = amt;
-                double[] v; if (!acc.TryGetValue(def.shortname, out v)) acc[def.shortname] = v = new double[] { 0, amt, max };
+                var bp = GetF(def, "spawnAsBlueprint") is bool && (bool)GetF(def, "spawnAsBlueprint");   // Rust drops these as a blueprint, not the item
+                var key = bp ? "blueprintbase" : def.shortname; if (bp) { amt = 1; max = 1; }
+                double[] v; if (!acc.TryGetValue(key, out v)) acc[key] = v = new double[] { 0, amt, max };
                 v[0] += p; v[1] = Math.Min(v[1], amt); v[2] = Math.Max(v[2], max);
             }
         }
@@ -3109,24 +3112,28 @@ namespace Oxide.Plugins
 
         // ---- list specs ----
         private ListSpec SpecLoot(UiState s, List<string[]> subs)
-        {
-            var spec = new ListSpec { Page = "server", Kind = "loot", Yellow = "ADD ITEM", YellowCmd = "sm loot add", FilterTitle = "CONTAINER",
-                Columns = new[] { "ITEM", "CONTAINER", "CHANCE", "MIN", "MAX" }, Empty = "No items. Pick a container and press ADD ITEM." };
-            spec.Sorts.AddRange(new[] { "CHANCE", "NAME", "CONTAINER" });
-            spec.Subs = subs;
-            for (var ci = 0; ci < LootKinds.Length; ci++)
+        {   // like the Welcome Menu shop editor: every item, ENABLED ones spawn in the selected container, DISABLED ones don't
+            if (string.IsNullOrEmpty(s.Cat) || !LootKinds.Any(k => k[0] == s.Cat)) s.Cat = LootKinds[0][0];
+            var spec = new ListSpec { Page = "server", Kind = "loot", Yellow = "REFILL CRATES", YellowCmd = "sm loot refill", FilterTitle = "CONTAINER",
+                Columns = new[] { "ITEM", "CATEGORY", "CHANCE", "MIN", "MAX", "STATUS" }, Empty = "No items match." };
+            spec.Sorts.AddRange(new[] { "ENABLED", "NAME", "CHANCE" });
+            spec.Subs = subs; spec.Cats.AddRange(LootKinds.Select(k => k[0]));
+            var ci = Array.FindIndex(LootKinds, k => k[0] == s.Cat);
+            var table = LootRows(s.Cat).GroupBy(e => e.Short).ToDictionary(g => g.Key, g => g.First());
+            var defs = new List<ItemDefinition>(); var bpDef = ItemManager.FindItemDefinition("blueprintbase"); if (bpDef != null) defs.Add(bpDef);
+            defs.AddRange(ItemManager.itemList.Where(d => d != null && d.shortname != "blueprintbase"));
+            foreach (var def in defs)
             {
-                var label = LootKinds[ci][0]; spec.Cats.Add(label);
-                foreach (var e in LootRows(label))
-                {
-                    var def = ItemManager.FindItemDefinition(e.Short); if (def == null) continue;
-                    var r = new Row { Id = ci + ":" + e.Short, Name = def.displayName.english, Sid = e.Short, Short = e.Short, ItemId = def.itemid, Status = label,
-                        C3 = e.Chance + "%", C4 = e.Min + "-" + e.Max };
-                    r.Subs.Add("LOOT"); r.Sort["CHANCE"] = -e.Chance; r.Sort["NAME"] = r.Name.ToLower(); r.Sort["CONTAINER"] = label + r.Name.ToLower();
-                    spec.Rows.Add(r);
-                }
+                LootEntry e; table.TryGetValue(def.shortname, out e);
+                var on = e != null && e.On; int ch = e?.Chance ?? 10, mn = e?.Min ?? 1, mx = e?.Max ?? 1;
+                var bp = def.shortname == "blueprintbase"; var nm = bp ? "Blueprint (random)" : def.displayName.english;
+                var r = new Row { Id = ci + ":" + def.shortname, Name = nm, Sid = def.shortname, Short = def.shortname, ItemId = def.itemid,
+                    Status = bp ? "BLUEPRINT" : def.category.ToString().ToUpper(), C3 = ch + "%", C4 = mn + "-" + mx, Hi = !on };
+                r.Subs.Add("LOOT"); var n = nm.ToLower();
+                r.Sort["ENABLED"] = (on ? "0" : "1") + (1000 - ch).ToString("0000") + n; r.Sort["NAME"] = n; r.Sort["CHANCE"] = (1000 - (on ? ch : 0)).ToString("0000") + n;
+                spec.Rows.Add(r);
             }
-            spec.Options.Add(new[] { "CUSTOM LOOT", "0" }); spec.Options.Add(new[] { "SHOW SHORTNAMES", "1" }); spec.Options.Add(new[] { "REFILL ON SAVE", "1" });
+            spec.Options.Add(new[] { "CUSTOM LOOT", "0" }); spec.Options.Add(new[] { "ENABLED ONLY", "0" }); spec.Options.Add(new[] { "SHOW SHORTNAMES", "1" });
             return spec;
         }
         private ListSpec SpecResources(UiState s, List<string[]> subs)
@@ -3162,10 +3169,11 @@ namespace Oxide.Plugins
             ui.Text(srt, spec.Sorts[Math.Min(s.Sort, spec.Sorts.Count - 1)], 12, Ui.L(150, 0, 282, 50, 296, 50), "MiddleRight", MUTED);
             ui.Text(P, spec.FilterTitle, 17, Ui.R(64, 238, 300, 264));
             float y = 274;
-            foreach (var c in new[] { "ALL" }.Concat(spec.Cats))
+            var loot0 = spec.Kind == "loot";
+            foreach (var c in (loot0 ? new string[0] : new[] { "ALL" }).Concat(spec.Cats))
             {
                 var on = c == "ALL" ? string.IsNullOrEmpty(s.Cat) : s.Cat == c;
-                var cnt = c == "ALL" ? spec.Rows.Count : spec.Rows.Count(r => r.Status == c);
+                var cnt = loot0 ? LootRows(c).Count(e => e.On) : c == "ALL" ? spec.Rows.Count : spec.Rows.Count(r => r.Status == c);
                 var b = FlatBtn(ui, P, on ? GREEN : SIDEROW, Ui.R(64, y, 360, y + 40), "", 15, TEXT, "sm cat " + Arg(c));
                 ui.Text(b, c + (spec.Kind == "loot" && c != "ALL" && LootCustom(c) ? "  •" : ""), 15, Ui.L(18, 0, 220, 40, 296, 40), "MiddleLeft", on ? BRIGHT : TEXT);
                 var chip = ui.Panel(b, on ? "0 0 0 0.25" : "0 0 0 0", Ui.L(236, 9, 282, 31, 296, 40));
@@ -3196,15 +3204,16 @@ namespace Oxide.Plugins
         }
         private void KindRow(Ui ui, ListSpec spec, Row r, string rr, bool showSid)
         {
+            if (spec.Kind == "loot" && r.Hi) ui.Panel(rr, "0.43 0.13 0.09 0.55", Ui.Full);
             ui.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
             ui.Text(rr, r.Name, 21, Ui.L(84, 6, 600, 38, 1416, 70), "MiddleLeft", BRIGHT);
             if (showSid) ui.Text(rr, r.Sid, 13, Ui.L(88, 40, 600, 62, 1416, 70), "MiddleLeft", MUTED);
             if (spec.Kind == "loot")
             {
-                var badge = ui.Panel(rr, BTN, Ui.L(640, 26, 780, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
+                var badge = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
                 var mm = r.C4.Split('-');
-                LootPickers(ui, rr, r.Id, r.C3, mm[0], mm[1]);
-                ui.Button(rr, REDDARK, Ui.L(1360, 15, 1400, 55, 1416, 70), "X", 18, BRIGHT, "sm loot rem " + r.Id);
+                if (!r.Hi) LootPickers(ui, rr, r.Id, r.C3, mm[0], mm[1]);   // disabled: red row, no pickers (like the shop editor)
+                ui.Button(rr, r.Hi ? "0.70 0.23 0.15 0.95" : GREEN, Ui.L(1260, 15, 1400, 55, 1416, 70), r.Hi ? "DISABLED" : "ENABLED", 17, BRIGHT, "sm loot on " + r.Id);
             }
             else
             {
@@ -3215,9 +3224,9 @@ namespace Oxide.Plugins
         }
         private void LootPickers(Ui ui, string rr, string id, string chance, string min, string max)
         {
-            KindPicker(ui, rr, id, "chance", 840, 1000, chance, "sm loot pk");
-            KindPicker(ui, rr, id, "min", 1030, 1170, min, "sm loot pk");
-            KindPicker(ui, rr, id, "max", 1190, 1330, max, "sm loot pk");
+            KindPicker(ui, rr, id, "chance", 740, 900, chance, "sm loot pk");
+            KindPicker(ui, rr, id, "min", 920, 1060, min, "sm loot pk");
+            KindPicker(ui, rr, id, "max", 1080, 1220, max, "sm loot pk");
         }
 
         // ---- commands: sm loot <act> ..., sm gath <act> ... ----
@@ -3241,42 +3250,30 @@ namespace Oxide.Plugins
                         else if (a[3] == "min") { e.Min = Step(LootAmounts, e.Min, d); if (e.Min > e.Max) e.Max = e.Min; }
                         else { e.Max = Step(LootAmounts, e.Max, d); if (e.Max < e.Min) e.Min = e.Max; }
                         LootChanged(label);
-                        if (s.Sort == 0 && a[3] == "chance") return false;   // sorted by chance: the list re-orders
-                        var row = "SM.Row." + id; string c3 = e.Chance + "%", mn = e.Min.ToString(), mx = e.Max.ToString();
-                        Swap(p, "SM.Pk.chance." + id, ui => KindPicker(ui, row, id, "chance", 840, 1000, c3, "sm loot pk"));
-                        Swap(p, "SM.Pk.min." + id, ui => KindPicker(ui, row, id, "min", 1030, 1170, mn, "sm loot pk"));
-                        Swap(p, "SM.Pk.max." + id, ui => KindPicker(ui, row, id, "max", 1190, 1330, mx, "sm loot pk"));
+                        var row = "SM.Row." + id; string c3 = e.Chance + "%", mn = e.Min.ToString(), mx = e.Max.ToString();   // only the pickers redraw (the row keeps its place until the list is redrawn)
+                        Swap(p, "SM.Pk.chance." + id, ui => KindPicker(ui, row, id, "chance", 740, 900, c3, "sm loot pk"));
+                        Swap(p, "SM.Pk.min." + id, ui => KindPicker(ui, row, id, "min", 920, 1060, mn, "sm loot pk"));
+                        Swap(p, "SM.Pk.max." + id, ui => KindPicker(ui, row, id, "max", 1080, 1220, mx, "sm loot pk"));
                         return true;
                     }
-                case "rem":
-                    {
+                case "on":
+                    {   // sm loot on <ci:short>: ENABLED <-> DISABLED (a new item starts at 10%, 1 to 1)
                         var id = a[2]; var ci = int.Parse(id.Split(':')[0]); var sn = id.Substring(id.IndexOf(':') + 1); var label = LootKinds[ci][0];
-                        var t = EditTable(label); t.Items.RemoveAll(x => x.Short == sn); LootChanged(label);
-                        var def = ItemManager.FindItemDefinition(sn);
-                        Msg(p, Cm("{item} removed from the {box}.", "item", def == null ? sn : def.displayName.english, "box", label.ToLower()));
+                        var t = EditTable(label); var e = t.Items.FirstOrDefault(x => x.Short == sn);
+                        if (e == null) t.Items.Add(e = new LootEntry { Short = sn, Chance = 10, Min = 1, Max = 1, On = true }); else e.On = !e.On;
+                        LootChanged(label);
+                        var def = ItemManager.FindItemDefinition(sn); var nm = sn == "blueprintbase" ? "Blueprints" : def == null ? sn : def.displayName.english;
+                        Msg(p, Cm(e.On ? "{item} enabled: it can spawn in the {box}." : "{item} disabled: it won't spawn in the {box}.", "item", nm, "box", label.ToLower()));
                         return false;
                     }
-                case "add":
-                    if (string.IsNullOrEmpty(s.Cat)) { Msg(p, Cm("Pick a container on the left first.")); return true; }
-                    Pop(p, new Modal { Kicker = "LOOT", Title = "Add item to " + s.Cat.ToLower(), Sub = "Type an item name or shortname. It starts at 10% chance, 1 to 1; change those with the arrows.",
-                        HasInput = true, InputHint = "e.g. rifle.ak or assault rifle", Actions = { new[] { "Add item", "primary", "sm loot add_yes" } } });
+                case "refill":
+                    if (string.IsNullOrEmpty(s.Cat)) return true;
+                    lootRefillDue.Add(s.Cat); var n = RefillDue();
+                    Msg(p, Cm("Refilling {count} {box} on the map.", "count", n.ToString(), "box", s.Cat.ToLower()));
                     return true;
-                case "add_yes":
-                    {
-                        var q = (s.Modal?.InputText ?? "").Trim().ToLower(); s.Modal = null; if (string.IsNullOrEmpty(s.Cat)) return false;
-                        if (q == "") { Msg(p, Cm("Type an item first.")); return false; }
-                        var def = ItemManager.FindItemDefinition(q) ?? ItemManager.itemList.Where(x => SearchRank(q, x.displayName.english, x.shortname) < 99)
-                            .OrderBy(x => SearchRank(q, x.displayName.english, x.shortname)).FirstOrDefault();
-                        if (def == null) { Msg(p, Cm("\"{item}\" is not a known item.", "item", q)); return false; }
-                        var t = EditTable(s.Cat);
-                        if (t.Items.Any(x => x.Short == def.shortname)) { Msg(p, Cm("{item} is already in the {box}.", "item", def.displayName.english, "box", s.Cat.ToLower())); return false; }
-                        t.Items.Add(new LootEntry { Short = def.shortname, Chance = 10, Min = 1, Max = 1 }); LootChanged(s.Cat);
-                        Msg(p, Cm("{item} added to the {box}.", "item", def.displayName.english, "box", s.Cat.ToLower()));
-                        return false;
-                    }
                 case "vanilla":
                     {
-                        var q = string.IsNullOrEmpty(s.Cat) ? "Put every container back to Rust's own loot? All your loot changes are lost." : "Put the " + s.Cat.ToLower() + " back to Rust's own loot? Your changes to it are lost.";
+                        var q = "Put the " + s.Cat.ToLower() + " back to Rust's own loot? Your changes to it are lost.";
                         if (Confirm(p, q, "sm loot vanilla_yes")) return true;
                         goto case "vanilla_yes";
                     }
@@ -3330,16 +3327,12 @@ namespace Oxide.Plugins
         }
 
         // ---- applying the loot ----
-        private readonly HashSet<string> lootRefillDue = new HashSet<string>(); private Timer lootRefillTimer;
+        private readonly HashSet<string> lootRefillDue = new HashSet<string>();
         private void LootChanged(string label)
         {
-            SaveData();
-            if (!data.LootRefill) return;
-            lootRefillDue.Add(label);
-            lootRefillTimer?.Destroy();
-            lootRefillTimer = timer.Once(4f, RefillDue);   // a few seconds after the last change, so clicking through arrows doesn't refill every time
+            SaveData();   // new crates use it straight away; REFILL CRATES refills the ones already on the map
         }
-        private void RefillDue()
+        private int RefillDue()
         {
             var labels = new HashSet<string>(lootRefillDue); lootRefillDue.Clear();
             var list = BaseNetworkable.serverEntities.OfType<LootContainer>().Where(c => c != null && !c.IsDestroyed && labels.Contains(LootLabelOf(c.ShortPrefabName))).ToList();
@@ -3352,25 +3345,43 @@ namespace Oxide.Plugins
                     try { ClearInv(c.inventory); c.SpawnLoot(); } catch { }
                 }
             });
+            return list.Count;
         }
         private static void ClearInv(ItemContainer inv)
         {
             foreach (var it in inv.itemList.ToList()) { it.RemoveFromContainer(); it.Remove(); }
             ItemManager.DoRemoves();
         }
+        // a blueprint of a random item players can research (what Rust's crates drop)
+        private List<int> bpTargets;
+        private Item RandomBlueprint()
+        {
+            if (bpTargets == null)
+                bpTargets = ItemManager.itemList.Where(d => { var bp = GetF(d, "Blueprint"); return bp != null && GetF(bp, "isResearchable") is bool && (bool)GetF(bp, "isResearchable") && !(GetF(bp, "defaultBlueprint") is bool && (bool)GetF(bp, "defaultBlueprint")); })
+                    .Select(d => d.itemid).ToList();
+            if (bpTargets.Count == 0) return null;
+            var it = ItemManager.CreateByName("blueprintbase", 1); if (it == null) return null;
+            var target = bpTargets[UnityEngine.Random.Range(0, bpTargets.Count)];
+            var pr = typeof(Item).GetProperty("blueprintTarget"); if (pr != null && pr.CanWrite) pr.SetValue(it, target, null);
+            else { var f = typeof(Item).GetField("blueprintTarget"); if (f != null) f.SetValue(it, target); }
+            return it;
+        }
         private object OnLootSpawn(LootContainer c)
         {
             if (c == null || c.inventory == null) return null;
             var label = LootLabelOf(c.ShortPrefabName); if (label == null) return null;
-            LootTable t; if (data.Loot == null || !data.Loot.TryGetValue(label, out t) || !t.Custom || t.Items == null || t.Items.Count == 0) return null;
+            LootTable t; if (data.Loot == null || !data.Loot.TryGetValue(label, out t) || !t.Custom || t.Items == null) return null;
             var inv = c.inventory;
             ClearInv(inv);
-            var picked = t.Items.Where(e => UnityEngine.Random.Range(0, 100) < e.Chance).ToList();
-            if (picked.Count == 0) picked.Add(t.Items.OrderByDescending(e => e.Chance).First());   // never an empty crate
+            var on = t.Items.Where(e => e.On).ToList(); if (on.Count == 0) return true;   // everything disabled: an empty crate
+            var picked = on.Where(e => UnityEngine.Random.Range(0, 100) < e.Chance).ToList();
+            if (picked.Count == 0) picked.Add(on.OrderByDescending(e => e.Chance).First());   // never an empty crate
             if (inv.capacity < picked.Count) inv.capacity = picked.Count;
             foreach (var e in picked)
             {
-                var it = ItemManager.CreateByName(e.Short, UnityEngine.Random.Range(Math.Max(1, e.Min), Math.Max(1, e.Max) + 1));
+                var n = UnityEngine.Random.Range(Math.Max(1, e.Min), Math.Max(1, e.Max) + 1);
+                if (e.Short == "blueprintbase") { for (var b = 0; b < n; b++) { var bp = RandomBlueprint(); if (bp != null && !bp.MoveToContainer(inv)) bp.Remove(); } continue; }
+                var it = ItemManager.CreateByName(e.Short, n);
                 if (it != null && !it.MoveToContainer(inv)) it.Remove();
             }
             return true;
