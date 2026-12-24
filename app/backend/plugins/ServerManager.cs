@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.6")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.7")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -1033,7 +1033,7 @@ namespace Oxide.Plugins
             if (spec.Kind != null)
             {
                 var kc = spec.Kind == "loot" ? new[] { new float[] { 81, 560, 0 }, new float[] { 580, 700, 1 }, new float[] { 740, 900, 1 }, new float[] { 920, 1060, 1 }, new float[] { 1080, 1220, 1 }, new float[] { 1260, 1400, 1 } }
-                    : spec.Kind == "stacks" ? new[] { new float[] { 81, 560, 0 }, new float[] { 580, 700, 1 }, new float[] { 760, 920, 1 }, new float[] { 1000, 1220, 1 } }
+                    : spec.Kind == "stacks" ? new[] { new float[] { 81, 560, 0 }, new float[] { 580, 700, 1 }, new float[] { 730, 870, 1 }, new float[] { 920, 1080, 1 }, new float[] { 1150, 1370, 1 } }
                     : new[] { new float[] { 81, 600, 0 }, new float[] { 640, 980, 0 }, new float[] { 1000, 1140, 1 }, new float[] { 1190, 1350, 1 } };
                 for (var i = 0; i < kc.Length && i < spec.Columns.Length; i++) ui.Text(hd, spec.Columns[i], 14, Ui.L(kc[i][0], 0, kc[i][1], 50, 1416, 50), kc[i][2] > 0 ? "MiddleCenter" : "MiddleLeft", PILLTX);
                 return;
@@ -3251,8 +3251,8 @@ namespace Oxide.Plugins
             if (spec.Kind == "stacks")
             {
                 var bs = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(bs, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
-                ui.Text(rr, StackText(r.C4), 17, Ui.L(760, 0, 920, 70, 1416, 70), "MiddleCenter", MUTED);
-                KindPicker(ui, rr, r.Id, "stack", 1000, 1220, StackText(r.C3), "sm stk pk", r.C3 == r.C4 ? BRIGHT : GREENTX);
+                ui.Text(rr, StackText(r.C4), 17, Ui.L(730, 0, 870, 70, 1416, 70), "MiddleCenter", MUTED);
+                StackPickers(ui, rr, r.Id, int.Parse(r.C3), int.Parse(r.C4));
             }
             else if (spec.Kind == "loot")
             {
@@ -3496,7 +3496,7 @@ namespace Oxide.Plugins
         private ListSpec SpecStacks(UiState s, List<string[]> subs)
         {
             var spec = new ListSpec { Page = "server", Kind = "stacks", Yellow = "MULTIPLY", YellowCmd = "sm stk setcat", FilterTitle = "CATEGORY",
-                Columns = new[] { "ITEM", "CATEGORY", "DEFAULT", "STACK SIZE" }, Empty = "No items match." };
+                Columns = new[] { "ITEM", "CATEGORY", "DEFAULT", "MULTIPLIER", "STACK SIZE" }, Empty = "No items match." };
             spec.Sorts.AddRange(new[] { "NAME", "STACK SIZE", "CATEGORY" });
             spec.Subs = subs; spec.Cats.AddRange(ItemCats);
             foreach (var d in ItemManager.itemList)
@@ -3510,6 +3510,15 @@ namespace Oxide.Plugins
             spec.Options.Add(new[] { "SHOW SHORTNAMES", "1" }); spec.Options.Add(new[] { "CHANGED ONLY", "0" });
             return spec;
         }
+        private static readonly float[] StackMults = { 0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f, 10f, 20f, 50f, 100f };
+        private static string StackMultText(int cur, int def) => "x" + (def > 0 ? Math.Round((double)cur / def, 2) : 1).ToString(CultureInfo.InvariantCulture);
+        // per item: a multiplier of Rust's own size, and the exact stack size
+        private void StackPickers(Ui ui, string row, string id, int cur, int def)
+        {
+            var col = cur == def ? BRIGHT : GREENTX;
+            KindPicker(ui, row, id, "smult", 920, 1080, StackMultText(cur, def), "sm stk pk", col);
+            KindPicker(ui, row, id, "stack", 1150, 1370, StackText(cur.ToString()), "sm stk pk", col);
+        }
         private void SetStack(ItemDefinition d, int v)
         {
             v = Mathf.Clamp(v, 1, 1000000);
@@ -3522,15 +3531,29 @@ namespace Oxide.Plugins
             switch (a.Length > 1 ? a[1] : "")
             {
                 case "pk":
-                    {   // sm stk pk <short> stack <dir>
+                    {   // sm stk pk <short> stack|smult <dir>
                         var d = ItemManager.FindItemDefinition(a[2]); if (d == null) return true;
+                        if (a[3] == "smult")
+                        {
+                            var dv0 = VanillaStack(d);
+                            if (dv0 <= 1) { Msg(p, Cm("{item} doesn't stack in Rust, so a multiplier does nothing. Use the stack size arrows.", "item", d.displayName.english)); return true; }
+                            var x = (float)d.stackable / dv0; var mi = Array.FindIndex(StackMults, m => m >= x - 0.001f); if (mi < 0) mi = StackMults.Length - 1;
+                            else if (Math.Abs(StackMults[mi] - x) > 0.001f && int.Parse(a[4]) > 0) mi--;
+                            SetStack(d, Mathf.RoundToInt(dv0 * StackMults[Mathf.Clamp(mi + int.Parse(a[4]), 0, StackMults.Length - 1)])); SaveData();
+                            if (s.Sort == 1 || Opt(s, "server", "CHANGED ONLY", false)) return false;
+                            var id0 = a[2]; var cur0 = d.stackable;
+                            Swap(p, "SM.Pk.smult." + id0, ui => KindPicker(ui, "SM.Row." + id0, id0, "smult", 920, 1080, StackMultText(cur0, dv0), "sm stk pk", cur0 == dv0 ? BRIGHT : GREENTX));
+                            Swap(p, "SM.Pk.stack." + id0, ui => KindPicker(ui, "SM.Row." + id0, id0, "stack", 1150, 1370, StackText(cur0.ToString()), "sm stk pk", cur0 == dv0 ? BRIGHT : GREENTX));
+                            return true;
+                        }
                         var steps = StackSteps.Contains(VanillaStack(d)) ? StackSteps : StackSteps.Concat(new[] { VanillaStack(d) }).OrderBy(x => x).ToArray();   // Rust's own size is always a stop
                         var cur = d.stackable; var j = Array.IndexOf(steps, cur);
                         if (j < 0) { j = Array.FindIndex(steps, x => x >= cur); if (j < 0) j = steps.Length - 1; else if (int.Parse(a[4]) > 0) j--; }
                         SetStack(d, steps[Mathf.Clamp(j + int.Parse(a[4]), 0, steps.Length - 1)]); SaveData();
                         if (s.Sort == 1 || Opt(s, "server", "CHANGED ONLY", false)) return false;
-                        var id = a[2]; var txt = d.stackable.ToString(); var dv = VanillaStack(d).ToString();
-                        Swap(p, "SM.Pk.stack." + id, ui => KindPicker(ui, "SM.Row." + id, id, "stack", 1000, 1220, StackText(txt), "sm stk pk", txt == dv ? BRIGHT : GREENTX));
+                        var id = a[2]; var now = d.stackable; var dv = VanillaStack(d);
+                        Swap(p, "SM.Pk.smult." + id, ui => KindPicker(ui, "SM.Row." + id, id, "smult", 920, 1080, StackMultText(now, dv), "sm stk pk", now == dv ? BRIGHT : GREENTX));
+                        Swap(p, "SM.Pk.stack." + id, ui => KindPicker(ui, "SM.Row." + id, id, "stack", 1150, 1370, StackText(now.ToString()), "sm stk pk", now == dv ? BRIGHT : GREENTX));
                         return true;
                     }
                 case "setcat":
