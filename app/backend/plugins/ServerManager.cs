@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.7")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.8")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -1062,7 +1062,7 @@ namespace Oxide.Plugins
             var fades = CH > 818; if (fades) CH += 60;   // runs past the bottom: a fade, and room for the last row to scroll clear of it
             // the scroll area runs to the scrollbar at the screen edge; rows stay 1416 wide inside it
             var TW = 1416f * (1904f - Hx(440)) / (Hx(1856) - Hx(440));
-            var sv = ui.Scroll(P, Ui.R(Hx(440), 222, 1904, 1040, true), CH, "SM.List", Accent());
+            var sv = ui.Scroll(P, Ui.R(Hx(440), 222, 1904, 1040, true), CH, "SM.List." + buildPage, Accent());   // one name per page: rows sent later must land in this page's list, not another page's
             if (fades && Img("fade_down") != "") ui.Png(P, Img("fade_down"), Ui.R(Hx(440), 968, Hx(1856), 1040, true), null, "0.078 0.078 0.078 1", false);   // same fade as the side panels
             var showSid = Opt(s, spec.Page, spec.Items || spec.Kind != null ? "SHOW SHORTNAMES" : "SHOW STEAM IDS", spec.Page == "players" ? CB("show_steam_ids") : true);
             var hookTimes = CB("show_hook_times");
@@ -3503,7 +3503,7 @@ namespace Oxide.Plugins
             {
                 if (d == null) continue;
                 var def = VanillaStack(d); var cur = d.stackable; var cat = CatOf(d);
-                var r = new Row { Id = d.shortname, Name = d.displayName.english, Sid = d.shortname, Short = d.shortname, ItemId = d.itemid, Status = cat, C3 = cur.ToString(), C4 = def.ToString() };
+                var r = new Row { Id = "s:" + d.shortname, Name = d.displayName.english, Sid = d.shortname, Short = d.shortname, ItemId = d.itemid, Status = cat, C3 = cur.ToString(), C4 = def.ToString() };   // "s:" keeps the row name apart from the ITEMS page's
                 r.Subs.Add("STACKS"); r.Sort["NAME"] = r.Name.ToLower(); r.Sort["STACK SIZE"] = -cur; r.Sort["CATEGORY"] = cat + r.Name.ToLower();
                 spec.Rows.Add(r);
             }
@@ -3531,8 +3531,8 @@ namespace Oxide.Plugins
             switch (a.Length > 1 ? a[1] : "")
             {
                 case "pk":
-                    {   // sm stk pk <short> stack|smult <dir>
-                        var d = ItemManager.FindItemDefinition(a[2]); if (d == null) return true;
+                    {   // sm stk pk s:<short> stack|smult <dir>
+                        var d = ItemManager.FindItemDefinition(a[2].StartsWith("s:") ? a[2].Substring(2) : a[2]); if (d == null) return true;
                         if (a[3] == "smult")
                         {
                             var dv0 = VanillaStack(d);
