@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.5")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.6")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -256,6 +256,7 @@ namespace Oxide.Plugins
         }
         private class UiState
         {
+            public List<Action<Ui>> PendingRows = new List<Action<Ui>>(); public int PendingGen;   // the rest of a long list, sent just after the page
             public string Page = "home", Sub, Cat, Search = "", SettingsCat = "GENERAL", SettingsInfo;
             public int Sort;
             public HashSet<string> Filters = new HashSet<string>();
@@ -1051,9 +1052,13 @@ namespace Oxide.Plugins
         {
             var P = "SM.S.List." + buildPage; ui.Container(UiPage, Ui.Full, P);
             var rows = Visible(s, spec);
-            var cap = spec.Page == "players" ? Mathf.Clamp(Mathf.RoundToInt(CF("players_per_page")), 10, MaxRows) : spec.Kind == "loot" ? 50 : MaxRows;
+            // item lists (ITEMS, LOOT, STACKS, RESOURCES) show every row: the first 100 come with the page, the rest follow in packets of 100 just after
+            var all = spec.Items || spec.Kind != null;
+            var cap = spec.Page == "players" ? Mathf.Clamp(Mathf.RoundToInt(CF("players_per_page")), 10, MaxRows) : all ? int.MaxValue : MaxRows;
+            var hiddenBuild = all && buildPage != s.Page;   // a page built hidden (menu opening) only gets its first 100; it is rebuilt in full when opened
+            if (hiddenBuild && rows.Count > MaxRows) { cap = MaxRows; s.Dirty.Add(buildPage); }
             var more = rows.Count > cap; if (more) rows = rows.Take(cap).ToList();
-            var CH = Math.Max(818, rows.Count * 72 + (more ? 72 : 0));
+            var CH = Math.Max(818, rows.Count * 72 + (more && !hiddenBuild ? 72 : 0));
             var fades = CH > 818; if (fades) CH += 60;   // runs past the bottom: a fade, and room for the last row to scroll clear of it
             // the scroll area runs to the scrollbar at the screen edge; rows stay 1416 wide inside it
             var TW = 1416f * (1904f - Hx(440)) / (Hx(1856) - Hx(440));
@@ -1061,41 +1066,47 @@ namespace Oxide.Plugins
             if (fades && Img("fade_down") != "") ui.Png(P, Img("fade_down"), Ui.R(Hx(440), 968, Hx(1856), 1040, true), null, "0.078 0.078 0.078 1", false);   // same fade as the side panels
             var showSid = Opt(s, spec.Page, spec.Items || spec.Kind != null ? "SHOW SHORTNAMES" : "SHOW STEAM IDS", spec.Page == "players" ? CB("show_steam_ids") : true);
             var hookTimes = CB("show_hook_times");
-            float ry = 0; var k = 0;
-            foreach (var r in rows)
+            Action<Ui, Row, float, int> drawRow = (u, r, ry, k) =>
             {
                 // Rust's server list: see-through rows, alternating light/dark, split by a thin lighter line along each row's top
                 var bg = r.Hi ? SIDEBAR : (k % 2 == 0 ? LROWA : LROWB);
-                ui.Panel(sv, ROWLINE, Ui.L(0, ry, 1416, ry + 2, TW, CH));
-                var rr = ui.Panel(sv, bg, Ui.L(0, ry + 2, 1416, ry + 72, TW, CH), spec.Items || spec.Kind != null ? "SM.Row." + r.Id : null);
-                if (spec.Kind != null) { KindRow(ui, spec, r, rr, showSid); ry += 72; k++; continue; }
+                u.Panel(sv, ROWLINE, Ui.L(0, ry, 1416, ry + 2, TW, CH));
+                var rr = u.Panel(sv, bg, Ui.L(0, ry + 2, 1416, ry + 72, TW, CH), spec.Items || spec.Kind != null ? "SM.Row." + r.Id : null);
+                if (spec.Kind != null) { KindRow(ui, spec, r, rr, showSid); return; }
                 var st = StatusStyle(r.Status);
-                if (spec.Items) ui.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
-                else ui.Panel(rr, st[2], Ui.L(40, 29, 52, 41, 1416, 70));
-                ui.Text(rr, r.Name, 21, Ui.L(84, 6, 900, 38, 1416, 70), "MiddleLeft", BRIGHT);
+                if (spec.Items) u.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
+                else u.Panel(rr, st[2], Ui.L(40, 29, 52, 41, 1416, 70));
+                u.Text(rr, r.Name, 21, Ui.L(84, 6, 900, 38, 1416, 70), "MiddleLeft", BRIGHT);
                 float px = 84;
-                foreach (var t in r.Tags) { var tw = 16 + t.Length * 7; var pl = ui.Panel(rr, PILL, Ui.L(px, 42, px + tw, 60, 1416, 70)); ui.Text(pl, t, 11, Ui.Full, "MiddleCenter", PILLTX); px += tw + 6; }
-                if (showSid && !string.IsNullOrEmpty(r.Sid)) ui.Text(rr, r.Sid, 13, Ui.L(px + 4, 40, px + 600, 62, 1416, 70), "MiddleLeft", MUTED);
-                var badge = ui.Panel(rr, spec.Items ? BTN : st[0],   // items: same colour as the arrow buttons
+                foreach (var t in r.Tags) { var tw = 16 + t.Length * 7; var pl = u.Panel(rr, PILL, Ui.L(px, 42, px + tw, 60, 1416, 70)); u.Text(pl, t, 11, Ui.Full, "MiddleCenter", PILLTX); px += tw + 6; }
+                if (showSid && !string.IsNullOrEmpty(r.Sid)) u.Text(rr, r.Sid, 13, Ui.L(px + 4, 40, px + 600, 62, 1416, 70), "MiddleLeft", MUTED);
+                var badge = u.Panel(rr, spec.Items ? BTN : st[0],   // items: same colour as the arrow buttons
                     Ui.L(940, 26, 940 + spec.BadgeW, 44, 1416, 70));
-                ui.Text(badge, r.Status, r.Status.Length > 9 ? 9 : 11, Ui.Full, "MiddleCenter", spec.Items ? PILLTX : st[1]);
+                u.Text(badge, r.Status, r.Status.Length > 9 ? 9 : 11, Ui.Full, "MiddleCenter", spec.Items ? PILLTX : st[1]);
                 if (spec.Items)
                 {
                     AmtPicker(ui, rr, r.Id, r.Amount);
                     FavStar(ui, rr, r.Id, r.Fav);
-                    ui.Button(rr, BTN, Ui.L(1360, 15, 1400, 55, 1416, 70), "+", 26, BRIGHT, "sm give " + r.Id);
+                    u.Button(rr, BTN, Ui.L(1360, 15, 1400, 55, 1416, 70), "+", 26, BRIGHT, "sm give " + r.Id);
                 }
                 else
                 {
-                    ui.Text(rr, r.C3, 15, Ui.L(1138, 0, 1260, 70, 1416, 70), "MiddleLeft", r.C3Color);
-                    if (!(spec.Page == "plugins" && !hookTimes)) ui.Text(rr, r.C4, 15, Ui.L(1284, 0, 1358, 70, 1416, 70), "MiddleLeft", TEXT);
-                    var gb = ui.Button(rr, BTN, Ui.L(1360, 15, 1400, 55, 1416, 70), "", 18, TEXT, "sm gear " + spec.Page + " " + r.Id);
-                    if (Img("gear") != "") ui.Png(gb, Img("gear"), Ui.L(10, 10, 30, 30, 40, 40));
+                    u.Text(rr, r.C3, 15, Ui.L(1138, 0, 1260, 70, 1416, 70), "MiddleLeft", r.C3Color);
+                    if (!(spec.Page == "plugins" && !hookTimes)) u.Text(rr, r.C4, 15, Ui.L(1284, 0, 1358, 70, 1416, 70), "MiddleLeft", TEXT);
+                    var gb = u.Button(rr, BTN, Ui.L(1360, 15, 1400, 55, 1416, 70), "", 18, TEXT, "sm gear " + spec.Page + " " + r.Id);
+                    if (Img("gear") != "") u.Png(gb, Img("gear"), Ui.L(10, 10, 30, 30, 40, 40));
                 }
-                ry += 72; k++;
+            };
+            var first = all ? Math.Min(rows.Count, MaxRows) : rows.Count;
+            for (var i = 0; i < first; i++) drawRow(ui, rows[i], i * 72f, i);
+            if (!hiddenBuild) { s.PendingRows.Clear(); s.PendingGen++; }   // a new list: rows still on their way for the old one are dropped
+            for (var start = first; start < rows.Count && !hiddenBuild; start += MaxRows)
+            {
+                var from = start; var to = Math.Min(rows.Count, start + MaxRows);
+                s.PendingRows.Add(u => { for (var i = from; i < to; i++) drawRow(u, rows[i], i * 72f, i); });
             }
             if (rows.Count == 0) ui.Text(sv, spec.Empty, 22, Ui.L(0, 0, 1416, 120, TW, CH), "MiddleCenter", MUTED);
-            if (more) ui.Text(sv, $"Showing the first {cap}. Use search or a filter to find the rest.", 17, Ui.L(0, ry, 1416, ry + 70, TW, CH), "MiddleCenter", MUTED);
+            if (more && !hiddenBuild) ui.Text(sv, $"Showing the first {cap}. Use search or a filter to find the rest.", 17, Ui.L(0, rows.Count * 72f, 1416, rows.Count * 72f + 70, TW, CH), "MiddleCenter", MUTED);
         }
 
         private void AmtPicker(Ui ui, string row, string id, int amount)
@@ -1994,6 +2005,7 @@ namespace Oxide.Plugins
                 CuiHelper.AddUi(p, JsonConvert.SerializeObject(hide));
             }
             if (lateKill.Count > 0) timer.Once(0.15f, () => { if (p != null && p.IsConnected) foreach (var k in lateKill) CuiHelper.DestroyUi(p, k); });
+            SendPendingRows(p, s);
             if (s.Modal != s.ModalDrawn) DrawModal(p);   // the pop-up is only redrawn when it changed
         }
 
@@ -2846,6 +2858,23 @@ namespace Oxide.Plugins
 
         #region Hooks
 
+        // the rest of a long list, a packet of 100 rows at a time, so the menu opens straight away and nothing is cut off
+        private void SendPendingRows(BasePlayer p, UiState s)
+        {
+            if (s.PendingRows.Count == 0) return;
+            var chunks = s.PendingRows.ToList(); s.PendingRows.Clear();
+            var gen = s.PendingGen;
+            for (var i = 0; i < chunks.Count; i++)
+            {
+                var c = chunks[i];
+                timer.Once(0.05f * (i + 1), () =>
+                {
+                    if (p == null || !p.IsConnected || s.PendingGen != gen) return;   // a newer redraw replaced this list
+                    var u = new Ui(); c(u); CuiHelper.AddUi(p, u.Json());
+                });
+            }
+        }
+
         private void Init()
         {
             permission.RegisterPermission(PermUse, this);
@@ -3466,7 +3495,7 @@ namespace Oxide.Plugins
         private void RestoreStacks() { foreach (var d in ItemManager.itemList) { int v; if (d != null && vanillaStacks.TryGetValue(d.shortname, out v)) d.stackable = v; } }
         private ListSpec SpecStacks(UiState s, List<string[]> subs)
         {
-            var spec = new ListSpec { Page = "server", Kind = "stacks", Yellow = "SET CATEGORY", YellowCmd = "sm stk setcat", FilterTitle = "CATEGORY",
+            var spec = new ListSpec { Page = "server", Kind = "stacks", Yellow = "MULTIPLY", YellowCmd = "sm stk setcat", FilterTitle = "CATEGORY",
                 Columns = new[] { "ITEM", "CATEGORY", "DEFAULT", "STACK SIZE" }, Empty = "No items match." };
             spec.Sorts.AddRange(new[] { "NAME", "STACK SIZE", "CATEGORY" });
             spec.Subs = subs; spec.Cats.AddRange(ItemCats);
@@ -3505,10 +3534,10 @@ namespace Oxide.Plugins
                         return true;
                     }
                 case "setcat":
-                    Pop(p, new Modal { Kicker = "STACKS", Title = "Set " + (string.IsNullOrEmpty(s.Cat) ? "all" : s.Cat.ToLower()) + " stack sizes",
-                        Sub = "Multiplies Rust's own stack size for every item in the list. Items that don't stack in Rust (weapons, clothes, tools) stay at 1.",
+                    Pop(p, new Modal { Kicker = "STACKS", Title = "Multiply " + (string.IsNullOrEmpty(s.Cat) ? "all" : s.Cat.ToLower()) + " stack sizes",
+                        Sub = "Multiplies Rust's own stack size for every item " + (string.IsNullOrEmpty(s.Cat) ? "in the game" : "in " + s.Cat.ToLower()) + ". Items that don't stack in Rust (weapons, clothes, tools) stay at 1.",
                         CycleLabels = { "MULTIPLIER" }, CycleValues = { new List<string> { "x1", "x2", "x3", "x5", "x10", "x20", "x50", "x100" } }, CycleIndex = { 1 },
-                        Actions = { new[] { "Set", "primary", "sm stk setcat_yes" } } });
+                        Actions = { new[] { "Multiply", "primary", "sm stk setcat_yes" } } });
                     return true;
                 case "setcat_yes":
                     {
