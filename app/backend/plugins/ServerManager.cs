@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.4")]
+    [Info("Server Manager", "BᴏᴛᴛʟᴇOꜰLᴇᴀɴ", "0.1.5")]
     [Description("All-in-one admin menu with a Rust main-menu style UI")]
     public class ServerManager : RustPlugin
     {
@@ -184,6 +184,7 @@ namespace Oxide.Plugins
             public Dictionary<string, LootTable> Loot = new Dictionary<string, LootTable>();   // SERVER > LOOT: your table per container
             public Dictionary<string, float> Gather = new Dictionary<string, float>();        // SERVER > RESOURCES: "source|item" -> multiplier
             public bool LootRefill = true, GatherBonus = true;
+            public Dictionary<string, int> Stacks = new Dictionary<string, int>();                // SERVER > STACKS: item short name -> stack size
             public float DayLength, NightLength;   // real minutes of day / night; 0 = Rust's normal cycle   // order groups were added in, so new ones go on the right
         }
         private StoredData data = new StoredData();
@@ -864,13 +865,14 @@ namespace Oxide.Plugins
             var sub = s.Sub ?? spec.Subs.FirstOrDefault()?[0];
             if (sub != null && !(spec.Page == "permissions")) rows = rows.Where(r => r.Subs.Contains(sub)
                 || (sub == "ONLINE" && Opt(s, "players", "SHOW SLEEPERS", CB("show_sleepers")) && r.Subs.Contains("SLEEPERS")));
-            if ((spec.Items || spec.Kind == "resources") && !string.IsNullOrEmpty(s.Cat)) rows = rows.Where(r => r.Status == s.Cat);
+            if ((spec.Items || spec.Kind == "resources" || spec.Kind == "stacks") && !string.IsNullOrEmpty(s.Cat)) rows = rows.Where(r => r.Status == s.Cat);
             if (s.Filters.Count > 0 && !spec.Items) rows = rows.Where(r => r.Filters.Overlaps(s.Filters));
             if (!string.IsNullOrEmpty(s.Search)) rows = rows.Where(r => SearchRank(s.Search, r.Name, spec.Items ? r.Short : r.Sid) < 99 || (spec.Kind != null && SearchRank(s.Search, r.C4, r.Status) < 99));
             foreach (var o in spec.Options)
             {
                 var on = spec.Kind != null ? KindOpt(s, spec, o[0]) : Opt(s, spec.Page, o[0], o[1] == "1");
                 if (spec.Kind == "resources" && o[0] == "CHANGED ONLY") { if (on) rows = rows.Where(r => r.C3 != "x1"); continue; }
+                if (spec.Kind == "stacks" && o[0] == "CHANGED ONLY") { if (on) rows = rows.Where(r => r.C3 != r.C4); continue; }
                 if (spec.Kind == "loot" && o[0] == "ENABLED ONLY") { if (on) rows = rows.Where(r => !r.Hi); continue; }
                 if (o[0] == "SHOW DISABLED" && !on) rows = rows.Where(r => r.Status != "DISABLED");
                 if (o[0] == "GRANTED ONLY" && on) rows = rows.Where(r => r.Status == "GRANTED");
@@ -1030,6 +1032,7 @@ namespace Oxide.Plugins
             if (spec.Kind != null)
             {
                 var kc = spec.Kind == "loot" ? new[] { new float[] { 81, 560, 0 }, new float[] { 580, 700, 1 }, new float[] { 740, 900, 1 }, new float[] { 920, 1060, 1 }, new float[] { 1080, 1220, 1 }, new float[] { 1260, 1400, 1 } }
+                    : spec.Kind == "stacks" ? new[] { new float[] { 81, 560, 0 }, new float[] { 580, 700, 1 }, new float[] { 760, 920, 1 }, new float[] { 1000, 1220, 1 } }
                     : new[] { new float[] { 81, 600, 0 }, new float[] { 640, 980, 0 }, new float[] { 1000, 1140, 1 }, new float[] { 1190, 1350, 1 } };
                 for (var i = 0; i < kc.Length && i < spec.Columns.Length; i++) ui.Text(hd, spec.Columns[i], 14, Ui.L(kc[i][0], 0, kc[i][1], 50, 1416, 50), kc[i][2] > 0 ? "MiddleCenter" : "MiddleLeft", PILLTX);
                 return;
@@ -1642,7 +1645,8 @@ namespace Oxide.Plugins
 
         private ListSpec SpecServer(UiState s)
         {
-            var subs = new List<string[]> { new[] { "SETTINGS", Convars.Length.ToString() }, new[] { "LOOT", LootKinds.Length.ToString() }, new[] { "RESOURCES", ResRows.Length.ToString() } };
+            var subs = new List<string[]> { new[] { "SETTINGS", Convars.Length.ToString() }, new[] { "LOOT", LootKinds.Length.ToString() }, new[] { "RESOURCES", ResRows.Length.ToString() }, new[] { "STACKS", ItemManager.itemList.Count.ToString() } };
+            if (s.Sub == "STACKS") return SpecStacks(s, subs);
             if (s.Sub == "LOOT") return SpecLoot(s, subs);
             if (s.Sub == "RESOURCES") return SpecResources(s, subs);
             var spec = new ListSpec { Page = "server", Yellow = "RESET ALL", YellowCmd = "sm srv resetall", FilterTitle = "CATEGORY",
@@ -1919,7 +1923,7 @@ namespace Oxide.Plugins
 
         // level 3 = opening (everything), 2 = look changed (menu box), 1 = new page (its two tabs + page), 0 = same page:
         // mask picks which sections of the page to replace (0 = the whole page)
-        private static readonly HashSet<string> DataCommands = new HashSet<string> { "p", "pl", "perm", "srv", "adm", "rep", "broadcast_send", "give_custom", "give", "fav", "saction", "qa", "loot", "gath" };
+        private static readonly HashSet<string> DataCommands = new HashSet<string> { "p", "pl", "perm", "srv", "adm", "rep", "broadcast_send", "give_custom", "give", "fav", "saction", "qa", "loot", "gath", "stk" };
         private static readonly string[] AllPages = { "home", "players", "items", "plugins", "permissions", "server", "admin", "settings" };
 
         // level 3 = opening (builds every page once), 2 = look changed (rebuilds the menu box and every page),
@@ -2362,6 +2366,7 @@ namespace Oxide.Plugins
                     case "srv": ServerAction(p, s, a[1], a.Length > 2 ? a[2] : ""); break;
                     case "loot": if (LootAction(p, s, a)) return; mask = SEC_SUBS | SEC_LEFT | SEC_LIST; break;
                     case "gath": if (GatherAction(p, s, a)) return; mask = SEC_LEFT | SEC_LIST; break;
+                    case "stk": if (StackAction(p, s, a)) return; mask = SEC_LEFT | SEC_LIST; break;
                     case "adm": AdminAction(p, s, a[1], a.Length > 2 ? a[2] : ""); break;
                     case "amt":
                         { var def2 = ItemManager.FindItemDefinition(a[1]); if (def2 == null) return; int cur2;
@@ -2873,6 +2878,7 @@ namespace Oxide.Plugins
             if (data.KnownItems.Count > 0) { var fresh = now.Except(data.KnownItems).ToList(); if (fresh.Count > 0) data.NewItems = fresh; }
             data.KnownItems = now;
             foreach (var c in Convars) if (!data.ConvarOriginal.ContainsKey(c[0])) data.ConvarOriginal[c[0]] = ConvarValue(c[0]);
+            ApplyStacks();
             if (data.PermSnapshot == null) data.PermSnapshot = new Dictionary<string, List<string>>();
             if (data.PermSnapshot.Count == 0) foreach (var g in permission.GetGroups()) data.PermSnapshot[g.ToLower()] = permission.GetGroupPermissions(g, false).ToList();   // first run: what RESET ALL goes back to
             foreach (var bp in BasePlayer.activePlayerList) { Rec(bp.UserIDString, bp.displayName).LastSeen = Now; lastMove[bp.userID] = Now; }
@@ -2916,6 +2922,7 @@ namespace Oxide.Plugins
 
         private void Unload()
         {
+            RestoreStacks();
             var sky = TOD_Sky.Instance; if (vanillaDayLen > 0 && sky != null && sky.Components?.Time != null) { sky.Components.Time.DayLengthInMinutes = vanillaDayLen; sky.Components.Time.UseTimeCurve = vanillaCurve; }
             foreach (var bp in BasePlayer.activePlayerList) { CuiHelper.DestroyUi(bp, UiModal); CuiHelper.DestroyUi(bp, UiRoot); CuiHelper.DestroyUi(bp, UiLaunch); }
             SaveData();
@@ -3169,16 +3176,16 @@ namespace Oxide.Plugins
             ui.Text(srt, spec.Sorts[Math.Min(s.Sort, spec.Sorts.Count - 1)], 12, Ui.L(150, 0, 282, 50, 296, 50), "MiddleRight", MUTED);
             ui.Text(P, spec.FilterTitle, 17, Ui.R(64, 238, 300, 264));
             float y = 274;
-            var loot0 = spec.Kind == "loot";
+            var loot0 = spec.Kind == "loot"; float rh = spec.Kind == "stacks" ? 32 : 40, step = spec.Kind == "stacks" ? 34 : 42;
             foreach (var c in (loot0 ? new string[0] : new[] { "ALL" }).Concat(spec.Cats))
             {
                 var on = c == "ALL" ? string.IsNullOrEmpty(s.Cat) : s.Cat == c;
                 var cnt = loot0 ? LootRows(c).Count(e => e.On) : c == "ALL" ? spec.Rows.Count : spec.Rows.Count(r => r.Status == c);
-                var b = FlatBtn(ui, P, on ? GREEN : SIDEROW, Ui.R(64, y, 360, y + 40), "", 15, TEXT, "sm cat " + Arg(c));
-                ui.Text(b, c + (spec.Kind == "loot" && c != "ALL" && LootCustom(c) ? "  •" : ""), 15, Ui.L(18, 0, 220, 40, 296, 40), "MiddleLeft", on ? BRIGHT : TEXT);
-                var chip = ui.Panel(b, on ? "0 0 0 0.25" : "0 0 0 0", Ui.L(236, 9, 282, 31, 296, 40));
+                var b = FlatBtn(ui, P, on ? GREEN : SIDEROW, Ui.R(64, y, 360, y + rh), "", 15, TEXT, "sm cat " + Arg(c));
+                ui.Text(b, c + (spec.Kind == "loot" && c != "ALL" && LootCustom(c) ? "  •" : ""), 15, Ui.L(18, 0, 220, rh, 296, rh), "MiddleLeft", on ? BRIGHT : TEXT);
+                var chip = ui.Panel(b, on ? "0 0 0 0.25" : "0 0 0 0", Ui.L(236, (rh - 22) / 2, 282, (rh + 22) / 2, 296, rh));
                 ui.Text(chip, cnt.ToString(), 12, Ui.Full, "MiddleCenter", on ? GREENTX : MUTED);
-                y += 42;
+                y += step;
             }
             var oy = y + 14;
             ui.Text(P, "OPTIONS", 17, Ui.R(64, oy, 300, oy + 26));
@@ -3190,7 +3197,7 @@ namespace Oxide.Plugins
                 ui.Text(P, o[0], 15, Ui.R(106, yy, 360, yy + 32));
             }
             var loot = spec.Kind == "loot";
-            ui.Button(P, GREY, Ui.R(64, 948, 236, 992), loot ? "VANILLA" : "DEFAULTS", 17, TEXT, loot ? "sm loot vanilla" : "sm gath defaults");
+            ui.Button(P, GREY, Ui.R(64, 948, 236, 992), loot ? "VANILLA" : "DEFAULTS", 17, TEXT, loot ? "sm loot vanilla" : spec.Kind == "stacks" ? "sm stk defaults" : "sm gath defaults");
             ui.Button(P, GREY, Ui.R(240, 948, 360, 992), "REFRESH", 17, TEXT, "sm refresh");
         }
 
@@ -3212,7 +3219,13 @@ namespace Oxide.Plugins
             ui.ItemIcon(rr, r.ItemId, Ui.L(20, 9, 72, 61, 1416, 70));
             ui.Text(rr, r.Name, 21, Ui.L(84, 6, 600, 38, 1416, 70), "MiddleLeft", BRIGHT);
             if (showSid) ui.Text(rr, r.Sid, 13, Ui.L(88, 40, 600, 62, 1416, 70), "MiddleLeft", MUTED);
-            if (spec.Kind == "loot")
+            if (spec.Kind == "stacks")
+            {
+                var bs = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(bs, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX);
+                ui.Text(rr, StackText(r.C4), 17, Ui.L(760, 0, 920, 70, 1416, 70), "MiddleCenter", MUTED);
+                KindPicker(ui, rr, r.Id, "stack", 1000, 1220, StackText(r.C3), "sm stk pk", r.C3 == r.C4 ? BRIGHT : GREENTX);
+            }
+            else if (spec.Kind == "loot")
             {
                 if (!r.Hi) { var badge = ui.Panel(rr, BTN, Ui.L(580, 26, 700, 44, 1416, 70)); ui.Text(badge, r.Status, 11, Ui.Full, "MiddleCenter", PILLTX); }
                 var mm = r.C4.Split('-');
@@ -3437,6 +3450,85 @@ namespace Oxide.Plugins
             ScaleItem(item, sn == "crude.oil" ? "Pump Jack" : sn == "hq.metal.ore" ? "HQM Quarry" : sn == "sulfur.ore" ? "Sulfur Quarry" : sn == "stones" ? "Stone Quarry" : null);
         }
         private void OnExcavatorGather(ExcavatorArm arm, Item item) => ScaleItem(item, "Excavator");
+
+        // ---- SERVER > STACKS ----
+        private readonly Dictionary<string, int> vanillaStacks = new Dictionary<string, int>();
+        private static readonly int[] StackSteps = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 16, 20, 24, 25, 30, 32, 40, 50, 64, 75, 80, 100, 128, 150, 200, 250, 256, 300, 400, 500, 512, 600, 750,
+            1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 25000, 50000, 100000, 250000, 500000, 1000000 };
+        private static string StackText(string v) { int n; return int.TryParse(v, out n) ? n.ToString("N0", CultureInfo.GetCultureInfo("en-GB")) : v; }
+        private int VanillaStack(ItemDefinition d) { int v; if (!vanillaStacks.TryGetValue(d.shortname, out v)) vanillaStacks[d.shortname] = v = d.stackable; return v; }   // Rust's own size, noted before we first change it
+        private void ApplyStacks()
+        {   // remember Rust's own sizes once, then set yours
+            foreach (var d in ItemManager.itemList) if (d != null && !vanillaStacks.ContainsKey(d.shortname)) vanillaStacks[d.shortname] = d.stackable;
+            if (data.Stacks == null) data.Stacks = new Dictionary<string, int>();
+            foreach (var d in ItemManager.itemList) { if (d == null) continue; int v; d.stackable = data.Stacks.TryGetValue(d.shortname, out v) && v > 0 ? v : VanillaStack(d); }
+        }
+        private void RestoreStacks() { foreach (var d in ItemManager.itemList) { int v; if (d != null && vanillaStacks.TryGetValue(d.shortname, out v)) d.stackable = v; } }
+        private ListSpec SpecStacks(UiState s, List<string[]> subs)
+        {
+            var spec = new ListSpec { Page = "server", Kind = "stacks", Yellow = "SET CATEGORY", YellowCmd = "sm stk setcat", FilterTitle = "CATEGORY",
+                Columns = new[] { "ITEM", "CATEGORY", "DEFAULT", "STACK SIZE" }, Empty = "No items match." };
+            spec.Sorts.AddRange(new[] { "NAME", "STACK SIZE", "CATEGORY" });
+            spec.Subs = subs; spec.Cats.AddRange(ItemCats);
+            foreach (var d in ItemManager.itemList)
+            {
+                if (d == null) continue;
+                var def = VanillaStack(d); var cur = d.stackable; var cat = CatOf(d);
+                var r = new Row { Id = d.shortname, Name = d.displayName.english, Sid = d.shortname, Short = d.shortname, ItemId = d.itemid, Status = cat, C3 = cur.ToString(), C4 = def.ToString() };
+                r.Subs.Add("STACKS"); r.Sort["NAME"] = r.Name.ToLower(); r.Sort["STACK SIZE"] = -cur; r.Sort["CATEGORY"] = cat + r.Name.ToLower();
+                spec.Rows.Add(r);
+            }
+            spec.Options.Add(new[] { "SHOW SHORTNAMES", "1" }); spec.Options.Add(new[] { "CHANGED ONLY", "0" });
+            return spec;
+        }
+        private void SetStack(ItemDefinition d, int v)
+        {
+            v = Mathf.Clamp(v, 1, 1000000);
+            if (v == VanillaStack(d)) data.Stacks.Remove(d.shortname); else data.Stacks[d.shortname] = v;
+            d.stackable = v;
+        }
+        private bool StackAction(BasePlayer p, UiState s, string[] a)
+        {
+            if (data.Stacks == null) data.Stacks = new Dictionary<string, int>();
+            switch (a.Length > 1 ? a[1] : "")
+            {
+                case "pk":
+                    {   // sm stk pk <short> stack <dir>
+                        var d = ItemManager.FindItemDefinition(a[2]); if (d == null) return true;
+                        var steps = StackSteps.Contains(VanillaStack(d)) ? StackSteps : StackSteps.Concat(new[] { VanillaStack(d) }).OrderBy(x => x).ToArray();   // Rust's own size is always a stop
+                        var cur = d.stackable; var j = Array.IndexOf(steps, cur);
+                        if (j < 0) { j = Array.FindIndex(steps, x => x >= cur); if (j < 0) j = steps.Length - 1; else if (int.Parse(a[4]) > 0) j--; }
+                        SetStack(d, steps[Mathf.Clamp(j + int.Parse(a[4]), 0, steps.Length - 1)]); SaveData();
+                        if (s.Sort == 1 || Opt(s, "server", "CHANGED ONLY", false)) return false;
+                        var id = a[2]; var txt = d.stackable.ToString(); var dv = VanillaStack(d).ToString();
+                        Swap(p, "SM.Pk.stack." + id, ui => KindPicker(ui, "SM.Row." + id, id, "stack", 1000, 1220, StackText(txt), "sm stk pk", txt == dv ? BRIGHT : GREENTX));
+                        return true;
+                    }
+                case "setcat":
+                    Pop(p, new Modal { Kicker = "STACKS", Title = "Set " + (string.IsNullOrEmpty(s.Cat) ? "all" : s.Cat.ToLower()) + " stack sizes",
+                        Sub = "Multiplies Rust's own stack size for every item in the list. Items that don't stack in Rust (weapons, clothes, tools) stay at 1.",
+                        CycleLabels = { "MULTIPLIER" }, CycleValues = { new List<string> { "x1", "x2", "x3", "x5", "x10", "x20", "x50", "x100" } }, CycleIndex = { 1 },
+                        Actions = { new[] { "Set", "primary", "sm stk setcat_yes" } } });
+                    return true;
+                case "setcat_yes":
+                    {
+                        if (s.Modal == null) return false;
+                        var x = int.Parse(s.Modal.CycleValues[0][s.Modal.CycleIndex[0]].Substring(1)); s.Modal = null;
+                        foreach (var d in ItemManager.itemList.Where(d => d != null && (string.IsNullOrEmpty(s.Cat) || CatOf(d) == s.Cat)))
+                        { var v = VanillaStack(d); SetStack(d, v > 1 ? v * x : 1); }
+                        SaveData(); Act(p, "SETTING", (string.IsNullOrEmpty(s.Cat) ? "All items" : s.Cat.ToLower()) + " stack sizes set to x" + x);
+                        return false;
+                    }
+                case "defaults":
+                    if (Confirm(p, "Put " + (string.IsNullOrEmpty(s.Cat) ? "every item" : "every " + s.Cat.ToLower() + " item") + " back to Rust's own stack size?", "sm stk defaults_yes")) return true;
+                    goto case "defaults_yes";
+                case "defaults_yes":
+                    s.Modal = null;
+                    foreach (var d in ItemManager.itemList.Where(d => d != null && (string.IsNullOrEmpty(s.Cat) || CatOf(d) == s.Cat))) SetStack(d, VanillaStack(d));
+                    SaveData(); Act(p, "SETTING", "Stack sizes back to Rust's defaults"); return false;
+            }
+            return false;
+        }
 
         #endregion
 
